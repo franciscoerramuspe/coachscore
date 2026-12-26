@@ -18,13 +18,13 @@ export const searchQuerySchema = z
   .max(100, 'Search query is too long');
 
 export const ratingValueSchema = z
-  .number({ invalid_type_error: 'Rating must be a number' })
+  .number({ error: 'Rating must be a number' })
   .int('Rating must be a whole number between 1 and 5')
   .min(1, 'Rating must be at least 1')
   .max(5, 'Rating must be at most 5');
 
 export const reviewCommentSchema = z
-  .string({ invalid_type_error: 'Comment must be text' })
+  .string({ error: 'Comment must be text' })
   .trim()
   .min(1, 'Please provide a comment for your review')
   .max(1200, 'Comment must be 1200 characters or fewer');
@@ -46,7 +46,7 @@ export const updateReviewSchema = z.object({
 
 export const voteSchema = z.object({
   action: z.enum(['like', 'dislike'], {
-    errorMap: () => ({ message: 'Vote action must be "like" or "dislike"' }),
+    error: 'Vote action must be "like" or "dislike"',
   }),
 });
 

@@ -1,6 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { v4 as uuidv4 } from 'uuid';
 import { connect } from '@/lib/db';
 import Sport from '@/models/Sport';
 import { createSportSchema } from '@/lib/validation';
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json(
       { error: 'You must be signed in to add a sport' },
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const newSport = new Sport({ sportId: uuidv4(), name });
+    const newSport = new Sport({ sportId: randomUUID(), name });
     await newSport.save();
 
     return NextResponse.json(

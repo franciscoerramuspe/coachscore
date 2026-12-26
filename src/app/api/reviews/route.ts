@@ -1,6 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { v4 as uuidv4 } from 'uuid';
 import { connect } from '@/lib/db';
 import Review from '@/models/Review';
 import Coach from '@/models/Coach';
@@ -12,7 +12,7 @@ import {
 } from '@/lib/rate-limit';
 
 export async function GET(req: Request) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -59,7 +59,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -127,7 +127,7 @@ export async function POST(req: Request) {
       ) / 100;
 
     const newReview = new Review({
-      reviewId: uuidv4(),
+      reviewId: randomUUID(),
       schoolId: coach.schoolId,
       coachId: coach.coachId,
       sportKnowledgeRating,

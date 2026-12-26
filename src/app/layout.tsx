@@ -34,7 +34,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <ClerkProvider>
+    <ClerkProvider afterSignOutUrl="/">
       <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
         <body className="min-h-screen flex flex-col text-white antialiased">
           <Header />

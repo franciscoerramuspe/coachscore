@@ -68,7 +68,6 @@ const Header: React.FC = () => {
 
           {isLoaded && isSignedIn ? (
             <UserButton
-              afterSignOutUrl="/"
               appearance={{
                 elements: {
                   avatarBox: 'w-9 h-9 ring-1 ring-white/20',
@@ -90,7 +89,6 @@ const Header: React.FC = () => {
         <div className="flex md:hidden items-center gap-2">
           {isLoaded && isSignedIn && (
             <UserButton
-              afterSignOutUrl="/"
               appearance={{
                 elements: {
                   avatarBox: 'w-8 h-8 ring-1 ring-white/20',

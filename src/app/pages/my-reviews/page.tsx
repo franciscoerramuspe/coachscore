@@ -50,7 +50,7 @@ export default function MyReviewsPage() {
   const { userId, isLoaded } = useAuth();
 
   const [reviews, setReviews] = useState<Review[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -65,34 +65,40 @@ export default function MyReviewsPage() {
   const [editedLikabilityRating, setEditedLikabilityRating] = useState(1);
   const [editError, setEditError] = useState('');
 
+  const isLoading = !isLoaded || (Boolean(userId) && loadedUserId !== userId);
+
   useEffect(() => {
-    if (!isLoaded) return;
-    if (!userId) {
-      setIsLoading(false);
-      return;
-    }
+    if (!isLoaded || !userId) return;
+    let cancelled = false;
 
     const fetchReviews = async () => {
-      setIsLoading(true);
-      setError('');
       try {
         const response = await fetch(
           `/api/reviews/user/${encodeURIComponent(userId)}`
         );
+        if (cancelled) return;
         if (!response.ok) {
           throw new Error('Failed to fetch your reviews');
         }
         const data = await response.json();
+        if (cancelled) return;
+        setError('');
         setReviews(Array.isArray(data) ? data : []);
       } catch (err) {
+        if (cancelled) return;
         console.error(err);
         setError('Unable to load your reviews right now.');
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setLoadedUserId(userId);
+        }
       }
     };
 
-    fetchReviews();
+    void fetchReviews();
+    return () => {
+      cancelled = true;
+    };
   }, [userId, isLoaded]);
 
   const handleUndoDelete = async (review: Review) => {

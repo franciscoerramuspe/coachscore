@@ -13,14 +13,15 @@ import {
 
 export async function GET(
   _req: Request,
-  { params }: { params: { userId: string } }
+  { params }: { params: Promise<{ userId: string }> }
 ) {
-  const { userId: authUserId } = auth();
+  const { userId: authUserId } = await auth();
   if (!authUserId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const parsedUserId = idParamSchema.safeParse(params.userId);
+  const { userId: rawUserId } = await params;
+  const parsedUserId = idParamSchema.safeParse(rawUserId);
   if (!parsedUserId.success) {
     return NextResponse.json({ error: 'Invalid user ID' }, { status: 400 });
   }
