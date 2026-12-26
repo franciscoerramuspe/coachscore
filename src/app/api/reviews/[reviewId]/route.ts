@@ -4,6 +4,7 @@ import { connect } from '@/lib/db';
 import Review from '@/models/Review';
 import Coach from '@/models/Coach';
 import Vote from '@/models/Vote';
+import { invalidateCoachesCache } from '@/lib/catalog-cache';
 import { idParamSchema, updateReviewSchema } from '@/lib/validation';
 import { parseJsonBody } from '@/lib/security';
 import {
@@ -74,6 +75,7 @@ export async function DELETE(
       ),
       Vote.deleteMany({ reviewId }),
     ]);
+    invalidateCoachesCache();
 
     return NextResponse.json({ message: 'Review deleted successfully' });
   } catch (error) {
@@ -174,6 +176,7 @@ export async function PUT(
       return NextResponse.json({ error: 'Review not found' }, { status: 404 });
     }
 
+    invalidateCoachesCache();
     return NextResponse.json(updatedReview);
   } catch (error) {
     console.error('Error updating review:', error);
