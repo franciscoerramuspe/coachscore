@@ -3,6 +3,7 @@
   position: relative;
   width: 100%;
   padding: 1rem 0;
+  contain: layout style paint;
   /* Smooth center-bright, edge-faded mask without JS layout thrashing */
   mask-image: linear-gradient(
     to right,
@@ -63,10 +64,10 @@
 
 @keyframes slide {
   0% {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    transform: translateX(-50%);
+    transform: translate3d(-50%, 0, 0);
   }
 }
 

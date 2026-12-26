@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
-import { connect } from '@/lib/db';
-import School from '@/models/School';
+import { getSchoolById } from '@/lib/catalog-cache';
 import { idParamSchema } from '@/lib/validation';
 import { getClientIp } from '@/lib/security';
 import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
+
+const PUBLIC_CATALOG_CACHE = 'public, s-maxage=300, stale-while-revalidate=3600';
 
 export async function GET(
   req: Request,
@@ -29,16 +30,14 @@ export async function GET(
   }
 
   try {
-    await connect();
-    const school = await School.findOne({ schoolId: parsedId.data })
-      .select('-_id schoolId name logo')
-      .lean();
-
+    const school = await getSchoolById(parsedId.data);
     if (!school) {
       return NextResponse.json({ error: 'School not found' }, { status: 404 });
     }
 
-    return NextResponse.json(school);
+    return NextResponse.json(school, {
+      headers: { 'Cache-Control': PUBLIC_CATALOG_CACHE },
+    });
   } catch (error) {
     console.error('Error fetching school:', error);
     return NextResponse.json(

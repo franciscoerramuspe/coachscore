@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
 import { connect } from '@/lib/db';
 import School from '@/models/School';
+import { getAllSchools } from '@/lib/catalog-cache';
 import { searchQuerySchema } from '@/lib/validation';
 import { escapeRegex, getClientIp, parsePagination } from '@/lib/security';
 import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
+
+const SEARCH_CACHE = 'public, s-maxage=120, stale-while-revalidate=600';
 
 export async function GET(req: Request) {
   const rl = checkRateLimit({
@@ -19,38 +22,63 @@ export async function GET(req: Request) {
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  try {
-    await connect();
-    const { searchParams } = new URL(req.url);
-    const parsedQuery = searchQuerySchema.safeParse(searchParams.get('q') ?? '');
+  const { searchParams } = new URL(req.url);
+  const parsedQuery = searchQuerySchema.safeParse(searchParams.get('q') ?? '');
 
-    if (!parsedQuery.success) {
+  if (!parsedQuery.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsedQuery.error.issues[0]?.message ?? 'Query parameter is required',
+      },
+      { status: 400 }
+    );
+  }
+
+  const { limit, offset } = parsePagination(searchParams, {
+    defaultLimit: 10,
+    maxLimit: 50,
+  });
+
+  try {
+    const allSchools = await getAllSchools();
+
+    // Fast O(N) in-memory filter when full catalog fits in cache (< 1000 schools)
+    if (allSchools.length < 1000) {
+      const needle = parsedQuery.data.toLowerCase();
+      const matched = allSchools.filter((s) =>
+        s.name.toLowerCase().includes(needle)
+      );
       return NextResponse.json(
-        { error: parsedQuery.error.issues[0]?.message ?? 'Query parameter is required' },
-        { status: 400 }
+        {
+          schools: matched.slice(offset, offset + limit),
+          total: matched.length,
+        },
+        { headers: { 'Cache-Control': SEARCH_CACHE } }
       );
     }
 
-    const { limit, offset } = parsePagination(searchParams, {
-      defaultLimit: 10,
-      maxLimit: 50,
-    });
-
+    await connect();
     const filter = {
       name: { $regex: escapeRegex(parsedQuery.data), $options: 'i' },
     };
 
-    const [schools, total] = await Promise.all([
-      School.find(filter)
-        .sort({ name: 1 })
-        .skip(offset)
-        .limit(limit)
-        .select('-_id schoolId name logo')
-        .lean(),
-      School.countDocuments(filter),
-    ]);
+    const schools = await School.find(filter)
+      .sort({ name: 1 })
+      .skip(offset)
+      .limit(limit)
+      .select('-_id schoolId name logo')
+      .lean();
 
-    return NextResponse.json({ schools, total });
+    const total =
+      offset === 0 && schools.length < limit
+        ? schools.length
+        : await School.countDocuments(filter);
+
+    return NextResponse.json(
+      { schools, total },
+      { headers: { 'Cache-Control': SEARCH_CACHE } }
+    );
   } catch (error) {
     console.error('Error searching schools:', error);
     return NextResponse.json(

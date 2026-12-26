@@ -4,9 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { UserButton, useUser } from '@clerk/nextjs';
-import { Menu, X } from 'lucide-react';
 import { CoachScoreLogo } from '@/components/Logo';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
@@ -66,23 +64,25 @@ const Header: React.FC = () => {
             })}
           </nav>
 
-          {isLoaded && isSignedIn ? (
-            <UserButton
-              appearance={{
-                elements: {
-                  avatarBox: 'w-9 h-9 ring-1 ring-white/20',
-                },
-              }}
-            />
-          ) : (
-            <Button
-              asChild
-              size="sm"
-              className="bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold rounded-lg px-4 h-9 transition-colors"
-            >
-              <Link href="/sign-in">Sign In</Link>
-            </Button>
-          )}
+          <div className="min-w-[78px] flex justify-end">
+            {isLoaded && isSignedIn ? (
+              <UserButton
+                appearance={{
+                  elements: {
+                    avatarBox: 'w-9 h-9 ring-1 ring-white/20',
+                  },
+                }}
+              />
+            ) : (
+              <Link
+                href="/sign-in"
+                prefetch={false}
+                className="inline-flex items-center justify-center whitespace-nowrap text-xs bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold rounded-lg px-4 h-9 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400"
+              >
+                Sign In
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* Mobile controls */}
@@ -104,7 +104,18 @@ const Header: React.FC = () => {
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-blue-100 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400"
           >
-            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {mobileMenuOpen ? (
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            ) : (
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="4" x2="20" y1="12" y2="12" />
+                <line x1="4" x2="20" y1="6" y2="6" />
+                <line x1="4" x2="20" y1="18" y2="18" />
+              </svg>
+            )}
           </button>
         </div>
       </div>
@@ -135,14 +146,14 @@ const Header: React.FC = () => {
 
             {(!isLoaded || !isSignedIn) && (
               <div className="pt-2 mt-2 border-t border-white/10">
-                <Button
-                  asChild
-                  className="w-full justify-center rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold"
+                <Link
+                  href="/sign-in"
+                  prefetch={false}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-yellow-400 hover:bg-yellow-300 text-sm text-slate-950 font-semibold transition-colors"
                 >
-                  <Link href="/sign-in" onClick={() => setMobileMenuOpen(false)}>
-                    Sign In
-                  </Link>
-                </Button>
+                  Sign In
+                </Link>
               </div>
             )}
           </div>

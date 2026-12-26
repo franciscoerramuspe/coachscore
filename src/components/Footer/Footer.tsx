@@ -7,10 +7,10 @@ const Footer: React.FC = () => {
       <div className="container mx-auto py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-blue-200/65">
         <p>&copy; {new Date().getFullYear()} Coach Score &middot; Anonymous college coach reviews</p>
         <div className="flex items-center gap-5">
-          <Link href="/pages/search" className="hover:text-white transition-colors">
+          <Link href="/pages/search" prefetch={false} className="hover:text-white transition-colors">
             Search
           </Link>
-          <Link href="/pages/rate" className="hover:text-white transition-colors">
+          <Link href="/pages/rate" prefetch={false} className="hover:text-white transition-colors">
             Rate
           </Link>
           <Link href="/pages/contact" className="hover:text-white transition-colors">

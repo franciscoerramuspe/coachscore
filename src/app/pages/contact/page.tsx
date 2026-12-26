@@ -85,6 +85,7 @@ export default function ContactPage() {
               Missing a coach at an existing school? You can{' '}
               <Link
                 href="/pages/add-coach"
+                prefetch={false}
                 className="text-yellow-400 hover:text-yellow-300 underline underline-offset-4"
               >
                 add them directly here

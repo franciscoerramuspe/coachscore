@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
-import { connect } from '@/lib/db';
-import Sport from '@/models/Sport';
+import { getSportById } from '@/lib/catalog-cache';
 import { idParamSchema } from '@/lib/validation';
 import { getClientIp } from '@/lib/security';
 import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
+
+const PUBLIC_CATALOG_CACHE = 'public, s-maxage=300, stale-while-revalidate=3600';
 
 export async function GET(
   req: Request,
@@ -29,16 +30,14 @@ export async function GET(
   }
 
   try {
-    await connect();
-    const sport = await Sport.findOne({ sportId: parsedId.data })
-      .select('-_id sportId name')
-      .lean();
-
+    const sport = await getSportById(parsedId.data);
     if (!sport) {
       return NextResponse.json({ error: 'Sport not found' }, { status: 404 });
     }
 
-    return NextResponse.json(sport);
+    return NextResponse.json(sport, {
+      headers: { 'Cache-Control': PUBLIC_CATALOG_CACHE },
+    });
   } catch (error) {
     console.error('Error fetching sport:', error);
     return NextResponse.json(

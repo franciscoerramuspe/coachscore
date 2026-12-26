@@ -14,5 +14,16 @@ export default clerkMiddleware(async (auth, req) => {
 });
 
 export const config = {
-  matcher: ['/((?!.*\\..*|_next).*)', '/', '/(api|trpc)(.*)'],
+  matcher: [
+    '/pages/search/:path*',
+    '/pages/rate/:path*',
+    '/pages/my-reviews/:path*',
+    '/pages/add-coach/:path*',
+    '/sign-in/:path*',
+    '/sign-up/:path*',
+    '/api/coaches',
+    '/api/coaches/:coachId((?!all$|search$)[^/]+)',
+    '/api/reviews/:path*',
+    '/api/sports',
+  ],
 };

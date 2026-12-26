@@ -3,8 +3,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
-import School from '@/models/School';
-import Sport from '@/models/Sport';
+import { getSchoolById, getSportById } from '@/lib/catalog-cache';
 import { createCoachSchema } from '@/lib/validation';
 import { escapeRegex, parseJsonBody } from '@/lib/security';
 import {
@@ -48,10 +47,10 @@ export async function POST(req: Request) {
   try {
     await connect();
 
-    // Verify referenced school and sport exist
+    // Verify referenced school and sport exist (served from warm catalog cache)
     const [schoolDoc, sportDoc] = await Promise.all([
-      School.findOne({ schoolId: school }).select('schoolId').lean(),
-      Sport.findOne({ sportId: sport }).select('sportId').lean(),
+      getSchoolById(school),
+      getSportById(sport),
     ]);
 
     if (!schoolDoc) {

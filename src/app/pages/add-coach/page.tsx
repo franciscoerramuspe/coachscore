@@ -148,71 +148,127 @@ const AddCoachPage: React.FC = () => {
   const [existingCoachId, setExistingCoachId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState('');
 
+  const schoolAbortRef = React.useRef<AbortController | null>(null);
+  const sportAbortRef = React.useRef<AbortController | null>(null);
+  const schoolCacheRef = React.useRef<Map<string, School[]>>(new Map());
+  const sportCacheRef = React.useRef<Map<string, Sport[]>>(new Map());
+
   const searchSchools = useCallback(async (query: string) => {
     const trimmed = query.trim();
     if (!trimmed) {
+      schoolAbortRef.current?.abort();
       setFilteredSchools([]);
+      setIsSearchingSchools(false);
       return;
     }
+
+    const cacheKey = trimmed.toLowerCase();
+    const cached = schoolCacheRef.current.get(cacheKey);
+    if (cached) {
+      setFilteredSchools(cached);
+      setIsSearchingSchools(false);
+      return;
+    }
+
+    schoolAbortRef.current?.abort();
+    const controller = new AbortController();
+    schoolAbortRef.current = controller;
 
     setIsSearchingSchools(true);
     try {
       const response = await fetch(
-        `/api/schools/search?q=${encodeURIComponent(trimmed)}&limit=6`
+        `/api/schools/search?q=${encodeURIComponent(trimmed)}&limit=6`,
+        { signal: controller.signal }
       );
       if (!response.ok) {
         throw new Error('Failed to fetch schools');
       }
       const data = await response.json();
-      setFilteredSchools(Array.isArray(data.schools) ? data.schools : []);
+      if (controller.signal.aborted) return;
+      const list = Array.isArray(data.schools) ? data.schools : [];
+      if (schoolCacheRef.current.size > 40) schoolCacheRef.current.clear();
+      schoolCacheRef.current.set(cacheKey, list);
+      setFilteredSchools(list);
     } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       console.error('Error fetching schools:', err);
       setError('Could not load school suggestions. Please try again.');
     } finally {
-      setIsSearchingSchools(false);
+      if (!controller.signal.aborted) {
+        setIsSearchingSchools(false);
+      }
     }
   }, []);
 
   const searchSports = useCallback(async (query: string) => {
     const trimmed = query.trim();
     if (!trimmed) {
+      sportAbortRef.current?.abort();
       setFilteredSports([]);
+      setIsSearchingSports(false);
       return;
     }
+
+    const cacheKey = trimmed.toLowerCase();
+    const cached = sportCacheRef.current.get(cacheKey);
+    if (cached) {
+      setFilteredSports(cached);
+      setIsSearchingSports(false);
+      return;
+    }
+
+    sportAbortRef.current?.abort();
+    const controller = new AbortController();
+    sportAbortRef.current = controller;
 
     setIsSearchingSports(true);
     try {
       const response = await fetch(
-        `/api/sports/search?q=${encodeURIComponent(trimmed)}&limit=6`
+        `/api/sports/search?q=${encodeURIComponent(trimmed)}&limit=6`,
+        { signal: controller.signal }
       );
       if (!response.ok) {
         throw new Error('Failed to fetch sports');
       }
       const data = await response.json();
-      setFilteredSports(Array.isArray(data.sports) ? data.sports : []);
+      if (controller.signal.aborted) return;
+      const list = Array.isArray(data.sports) ? data.sports : [];
+      if (sportCacheRef.current.size > 40) sportCacheRef.current.clear();
+      sportCacheRef.current.set(cacheKey, list);
+      setFilteredSports(list);
     } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       console.error('Error fetching sports:', err);
       setError('Could not load sport suggestions. Please try again.');
     } finally {
-      setIsSearchingSports(false);
+      if (!controller.signal.aborted) {
+        setIsSearchingSports(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (selectedSchool) return;
     const timer = setTimeout(() => {
-      searchSchools(schoolQuery);
-    }, 280);
+      void searchSchools(schoolQuery);
+    }, 140);
     return () => clearTimeout(timer);
   }, [schoolQuery, selectedSchool, searchSchools]);
 
   useEffect(() => {
     if (selectedSport) return;
     const timer = setTimeout(() => {
-      searchSports(sportQuery);
-    }, 280);
+      void searchSports(sportQuery);
+    }, 140);
     return () => clearTimeout(timer);
   }, [sportQuery, selectedSport, searchSports]);
+
+  useEffect(() => {
+    return () => {
+      schoolAbortRef.current?.abort();
+      sportAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

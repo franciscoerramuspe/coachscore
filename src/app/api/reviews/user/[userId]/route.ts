@@ -3,8 +3,7 @@ import { auth } from '@clerk/nextjs/server';
 import { connect } from '@/lib/db';
 import Review from '@/models/Review';
 import Coach from '@/models/Coach';
-import School from '@/models/School';
-import Sport from '@/models/Sport';
+import { getSchoolsMap, getSportsMap } from '@/lib/catalog-cache';
 import { idParamSchema } from '@/lib/validation';
 import {
   checkRateLimit,
@@ -44,30 +43,36 @@ export async function GET(
   try {
     await connect();
 
-    const reviews = await Review.find({ reviewerId: authUserId })
-      .sort({ createdAt: -1 })
-      .select(
-        '-_id reviewId coachId schoolId sportKnowledgeRating managementSkillsRating likabilityRating overallRating comment likes dislikes createdAt updatedAt'
-      )
-      .lean<
-        Array<{
-          reviewId: string;
-          coachId: string;
-          schoolId: string;
-          sportKnowledgeRating: number;
-          managementSkillsRating: number;
-          likabilityRating: number;
-          overallRating: number;
-          comment: string;
-          likes: number;
-          dislikes: number;
-          createdAt: Date;
-          updatedAt: Date;
-        }>
-      >();
+    const [reviews, schoolMap, sportMap] = await Promise.all([
+      Review.find({ reviewerId: authUserId })
+        .sort({ createdAt: -1 })
+        .select(
+          '-_id reviewId coachId schoolId sportKnowledgeRating managementSkillsRating likabilityRating overallRating comment likes dislikes createdAt updatedAt'
+        )
+        .lean<
+          Array<{
+            reviewId: string;
+            coachId: string;
+            schoolId: string;
+            sportKnowledgeRating: number;
+            managementSkillsRating: number;
+            likabilityRating: number;
+            overallRating: number;
+            comment: string;
+            likes: number;
+            dislikes: number;
+            createdAt: Date;
+            updatedAt: Date;
+          }>
+        >(),
+      getSchoolsMap(),
+      getSportsMap(),
+    ]);
 
     if (reviews.length === 0) {
-      return NextResponse.json([]);
+      return NextResponse.json([], {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
     }
 
     const coachIds = Array.from(new Set(reviews.map((r) => r.coachId)));
@@ -83,21 +88,7 @@ export async function GET(
         }>
       >();
 
-    const schoolIds = Array.from(new Set(coaches.map((c) => c.schoolId)));
-    const sportIds = Array.from(new Set(coaches.map((c) => c.sportId)));
-
-    const [schools, sports] = await Promise.all([
-      School.find({ schoolId: { $in: schoolIds } })
-        .select('-_id schoolId name')
-        .lean<Array<{ schoolId: string; name: string }>>(),
-      Sport.find({ sportId: { $in: sportIds } })
-        .select('-_id sportId name')
-        .lean<Array<{ sportId: string; name: string }>>(),
-    ]);
-
     const coachMap = new Map(coaches.map((c) => [c.coachId, c]));
-    const schoolMap = new Map(schools.map((s) => [s.schoolId, s.name]));
-    const sportMap = new Map(sports.map((s) => [s.sportId, s.name]));
 
     const reviewsWithCoachNames = reviews.map((review) => {
       const coach = coachMap.get(review.coachId);
@@ -106,12 +97,18 @@ export async function GET(
         coachName: coach
           ? `${coach.coachFirstName} ${coach.coachLastName}`
           : 'Unknown Coach',
-        schoolName: coach ? schoolMap.get(coach.schoolId) || 'Unknown School' : undefined,
-        sportName: coach ? sportMap.get(coach.sportId) || 'Unknown Sport' : undefined,
+        schoolName: coach
+          ? schoolMap.get(coach.schoolId)?.name || 'Unknown School'
+          : undefined,
+        sportName: coach
+          ? sportMap.get(coach.sportId) || 'Unknown Sport'
+          : undefined,
       };
     });
 
-    return NextResponse.json(reviewsWithCoachNames);
+    return NextResponse.json(reviewsWithCoachNames, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     console.error('Error fetching user reviews:', error);
     return NextResponse.json(

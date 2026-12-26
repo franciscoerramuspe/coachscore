@@ -1,9 +1,5 @@
 import type { Metadata } from 'next';
 import { Inter, Poppins } from 'next/font/google';
-import { ClerkProvider } from '@clerk/nextjs';
-import Header from '@/components/Header/page';
-import Footer from '@/components/Footer/Footer';
-import { Toaster } from '@/components/ui/toaster';
 import './globals.css';
 
 const inter = Inter({
@@ -14,7 +10,7 @@ const inter = Inter({
 
 const poppins = Poppins({
   subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
+  weight: ['600', '700'],
   variable: '--font-display',
   display: 'swap',
 });
@@ -34,15 +30,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <ClerkProvider afterSignOutUrl="/">
-      <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
-        <body className="min-h-screen flex flex-col text-white antialiased">
-          <Header />
-          <div className="flex-1 flex flex-col">{children}</div>
-          <Footer />
-          <Toaster />
-        </body>
-      </html>
-    </ClerkProvider>
+    <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
+      <body className="min-h-screen flex flex-col text-white antialiased">
+        {children}
+      </body>
+    </html>
   );
 }
