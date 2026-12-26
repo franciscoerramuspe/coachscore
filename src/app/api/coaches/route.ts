@@ -3,7 +3,11 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
-import { getSchoolById, getSportById } from '@/lib/catalog-cache';
+import {
+  getSchoolById,
+  getSportById,
+  invalidateCoachesCache,
+} from '@/lib/catalog-cache';
 import { createCoachSchema } from '@/lib/validation';
 import { escapeRegex, parseJsonBody } from '@/lib/security';
 import {
@@ -102,6 +106,7 @@ export async function POST(req: Request) {
     });
 
     await newCoach.save();
+    invalidateCoachesCache();
 
     return NextResponse.json({ coachId: newCoach.coachId }, { status: 201 });
   } catch (error) {

@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { invalidateClientCoachIndex } from '@/lib/client-search';
 
 interface Review {
   reviewId: string;
@@ -118,6 +119,7 @@ export default function MyReviewsPage() {
         throw new Error('Failed to restore review');
       }
       const created = await response.json();
+      invalidateClientCoachIndex();
       setReviews((prev) => [
         {
           ...review,
@@ -154,6 +156,7 @@ export default function MyReviewsPage() {
         const errData = await response.json().catch(() => ({}));
         throw new Error(errData.error || 'Failed to delete review');
       }
+      invalidateClientCoachIndex();
       setReviews((prev) =>
         prev.filter((r) => r.reviewId !== selectedReview.reviewId)
       );
@@ -221,6 +224,7 @@ export default function MyReviewsPage() {
         throw new Error(data.error || 'Failed to update review');
       }
 
+      invalidateClientCoachIndex();
       const updatedOverall =
         typeof data.overallRating === 'number'
           ? data.overallRating

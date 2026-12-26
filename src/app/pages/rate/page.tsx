@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
@@ -10,18 +10,18 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import {
+  invalidateClientCoachIndex,
+  searchCoachesAsync,
+  searchCoachesSync,
+  warmSearchIndex,
+  type CoachSearchItem,
+} from '@/lib/client-search';
 
-interface Coach {
-  coachId: string;
-  coachFirstName: string;
-  coachLastName: string;
-  schoolId: string;
-  schoolName: string;
-  sportId: string;
-  sportName: string;
-}
+type Coach = CoachSearchItem;
 
 const MAX_COMMENT_LENGTH = 1200;
+const FALLBACK_DEBOUNCE_MS = 60;
 
 const RatePage: React.FC = () => {
   const { toast } = useToast();
@@ -44,75 +44,73 @@ const RatePage: React.FC = () => {
   const [searchError, setSearchError] = useState('');
   const [submitError, setSubmitError] = useState('');
 
-  const searchAbortRef = React.useRef<AbortController | null>(null);
-  const searchCacheRef = React.useRef<Map<string, Coach[]>>(new Map());
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleSearch = useCallback(async (query: string) => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      searchAbortRef.current?.abort();
-      setSearchResults([]);
-      setSearchError('');
-      setIsSearching(false);
-      return;
+  const cancelSearch = useCallback(() => {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
     }
-
-    const cacheKey = trimmed.toLowerCase();
-    const cached = searchCacheRef.current.get(cacheKey);
-    if (cached) {
-      setSearchResults(cached);
-      setSearchError('');
-      setIsSearching(false);
-      return;
-    }
-
     searchAbortRef.current?.abort();
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
+    searchAbortRef.current = null;
+  }, []);
 
-    setIsSearching(true);
-    setSearchError('');
-
-    try {
-      const response = await fetch(
-        `/api/coaches/search?q=${encodeURIComponent(trimmed)}&limit=8&offset=0`,
-        { signal: controller.signal }
-      );
-      if (!response.ok) {
-        throw new Error('Failed to fetch coaches');
-      }
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      const list = Array.isArray(data.coachesWithNames)
-        ? data.coachesWithNames
-        : [];
-      if (searchCacheRef.current.size > 40) {
-        searchCacheRef.current.clear();
-      }
-      searchCacheRef.current.set(cacheKey, list);
-      setSearchResults(list);
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      console.error('Error fetching coaches:', err);
-      setSearchError('Failed to search coaches. Please try again.');
-    } finally {
-      if (!controller.signal.aborted) {
+  const handleSearchChange = useCallback(
+    (nextQuery: string) => {
+      setSearchQuery(nextQuery);
+      const trimmed = nextQuery.trim();
+      if (!trimmed) {
+        cancelSearch();
+        setSearchResults([]);
+        setSearchError('');
         setIsSearching(false);
+        return;
       }
-    }
-  }, []);
 
-  useEffect(() => {
-    if (selectedCoach) return;
-    const timer = setTimeout(() => {
-      void handleSearch(searchQuery);
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [searchQuery, selectedCoach, handleSearch]);
+      // 0ms synchronous instant lookup when coach index or query/prefix cache hits
+      const sync = searchCoachesSync(trimmed, 8, 0);
+      if (sync) {
+        cancelSearch();
+        setSearchResults(sync.items);
+        setSearchError('');
+        setIsSearching(false);
+        return;
+      }
 
+      cancelSearch();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      setIsSearching(true);
+      setSearchError('');
+
+      searchTimerRef.current = setTimeout(() => {
+        searchTimerRef.current = null;
+        searchCoachesAsync(trimmed, 8, 0, controller.signal)
+          .then((res) => {
+            if (controller.signal.aborted) return;
+            setSearchResults(res.items);
+          })
+          .catch((err) => {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            console.error('Error fetching coaches:', err);
+            setSearchError('Failed to search coaches. Please try again.');
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setIsSearching(false);
+            }
+          });
+      }, FALLBACK_DEBOUNCE_MS);
+    },
+    [cancelSearch]
+  );
+
+  // Warm coach search index on mount so typing in Rate a Coach is 0ms instant
   useEffect(() => {
-    return () => searchAbortRef.current?.abort();
-  }, []);
+    void warmSearchIndex('coaches');
+    return () => cancelSearch();
+  }, [cancelSearch]);
 
   const selectCoach = async (coach: Coach) => {
     setSelectedCoach(coach);
@@ -185,6 +183,7 @@ const RatePage: React.FC = () => {
         throw new Error(data.error || 'Error submitting review');
       }
 
+      invalidateClientCoachIndex();
       toast({
         title: 'Review submitted',
         description: `Your anonymous review for ${selectedCoach.coachFirstName} ${selectedCoach.coachLastName} is live.`,
@@ -271,7 +270,7 @@ const RatePage: React.FC = () => {
                     type="text"
                     value={searchQuery}
                     maxLength={100}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => handleSearchChange(e.target.value)}
                     placeholder="Search for a coach..."
                     className="w-full h-11 rounded-xl border border-white/15 bg-[#090f29]/75 pl-10 pr-10 text-sm text-white placeholder:text-blue-200/50 focus:outline-none focus:border-yellow-400/60"
                   />

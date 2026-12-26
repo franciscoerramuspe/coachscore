@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { connect } from '@/lib/db';
 import Sport from '@/models/Sport';
-import { getAllSports } from '@/lib/catalog-cache';
+import {
+  getIndexedSports,
+  SPORT_CATALOG_LIMIT,
+} from '@/lib/catalog-cache';
+import { rankByName } from '@/lib/search-rank';
 import { searchQuerySchema } from '@/lib/validation';
 import { escapeRegex, getClientIp, parsePagination } from '@/lib/security';
 import {
@@ -9,13 +13,15 @@ import {
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
 
-const SEARCH_CACHE = 'public, s-maxage=120, stale-while-revalidate=600';
+const SEARCH_CACHE =
+  'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
+const CDN_CACHE = 'public, s-maxage=300, stale-while-revalidate=3600';
 
 export async function GET(req: Request) {
   const rl = checkRateLimit({
     namespace: 'sports:search',
     identifier: getClientIp(req),
-    limit: 60,
+    limit: 120,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
@@ -41,19 +47,22 @@ export async function GET(req: Request) {
   });
 
   try {
-    const allSports = await getAllSports();
+    const allSports = await getIndexedSports();
 
-    if (allSports.length < 500) {
-      const needle = parsedQuery.data.toLowerCase();
-      const matched = allSports.filter((s) =>
-        s.name.toLowerCase().includes(needle)
-      );
+    if (allSports.length < SPORT_CATALOG_LIMIT) {
+      const matched = rankByName(allSports, parsedQuery.data);
+      const page = matched.slice(offset, offset + limit).map((s) => ({
+        sportId: s.sportId,
+        name: s.name,
+      }));
       return NextResponse.json(
+        { sports: page, total: matched.length },
         {
-          sports: matched.slice(offset, offset + limit),
-          total: matched.length,
-        },
-        { headers: { 'Cache-Control': SEARCH_CACHE } }
+          headers: {
+            'Cache-Control': SEARCH_CACHE,
+            'CDN-Cache-Control': CDN_CACHE,
+          },
+        }
       );
     }
 
@@ -76,7 +85,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json(
       { sports, total },
-      { headers: { 'Cache-Control': SEARCH_CACHE } }
+      {
+        headers: {
+          'Cache-Control': SEARCH_CACHE,
+          'CDN-Cache-Control': CDN_CACHE,
+        },
+      }
     );
   } catch (error) {
     console.error('Error searching sports:', error);

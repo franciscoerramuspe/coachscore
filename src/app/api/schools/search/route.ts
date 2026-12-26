@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { connect } from '@/lib/db';
 import School from '@/models/School';
-import { getAllSchools, SCHOOL_CATALOG_LIMIT } from '@/lib/catalog-cache';
+import {
+  getIndexedSchools,
+  SCHOOL_CATALOG_LIMIT,
+} from '@/lib/catalog-cache';
+import { rankByName } from '@/lib/search-rank';
 import { searchQuerySchema } from '@/lib/validation';
 import { escapeRegex, getClientIp, parsePagination } from '@/lib/security';
 import {
@@ -9,7 +13,9 @@ import {
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
 
-const SEARCH_CACHE = 'public, s-maxage=120, stale-while-revalidate=600';
+const SEARCH_CACHE =
+  'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
+const CDN_CACHE = 'public, s-maxage=300, stale-while-revalidate=3600';
 
 export async function GET(req: Request) {
   const rl = checkRateLimit({
@@ -41,37 +47,24 @@ export async function GET(req: Request) {
   });
 
   try {
-    const allSchools = await getAllSchools();
+    const allSchools = await getIndexedSchools();
 
-    // Fast O(N) in-memory filter + relevance ranking when full catalog fits in cache
+    // Sub-millisecond O(N) in-memory filter + relevance ranking using pre-lowercased names
     if (allSchools.length < SCHOOL_CATALOG_LIMIT) {
-      const needle = parsedQuery.data.toLowerCase();
-      const prefixMatches: typeof allSchools = [];
-      const wordMatches: typeof allSchools = [];
-      const substringMatches: typeof allSchools = [];
-
-      for (const s of allSchools) {
-        const lower = s.name.toLowerCase();
-        if (lower.startsWith(needle)) {
-          prefixMatches.push(s);
-        } else if (
-          lower.includes(` ${needle}`) ||
-          lower.includes(`-${needle}`) ||
-          lower.includes(`(${needle}`)
-        ) {
-          wordMatches.push(s);
-        } else if (lower.includes(needle)) {
-          substringMatches.push(s);
-        }
-      }
-
-      const matched = [...prefixMatches, ...wordMatches, ...substringMatches];
+      const matched = rankByName(allSchools, parsedQuery.data);
+      const page = matched.slice(offset, offset + limit).map((s) => ({
+        schoolId: s.schoolId,
+        name: s.name,
+        logo: s.logo,
+      }));
       return NextResponse.json(
+        { schools: page, total: matched.length },
         {
-          schools: matched.slice(offset, offset + limit),
-          total: matched.length,
-        },
-        { headers: { 'Cache-Control': SEARCH_CACHE } }
+          headers: {
+            'Cache-Control': SEARCH_CACHE,
+            'CDN-Cache-Control': CDN_CACHE,
+          },
+        }
       );
     }
 
@@ -94,7 +87,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json(
       { schools, total },
-      { headers: { 'Cache-Control': SEARCH_CACHE } }
+      {
+        headers: {
+          'Cache-Control': SEARCH_CACHE,
+          'CDN-Cache-Control': CDN_CACHE,
+        },
+      }
     );
   } catch (error) {
     console.error('Error searching schools:', error);

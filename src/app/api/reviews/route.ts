@@ -4,6 +4,7 @@ import { auth } from '@clerk/nextjs/server';
 import { connect } from '@/lib/db';
 import Review from '@/models/Review';
 import Coach from '@/models/Coach';
+import { invalidateCoachesCache } from '@/lib/catalog-cache';
 import { createReviewSchema, idParamSchema } from '@/lib/validation';
 import { parseJsonBody } from '@/lib/security';
 import {
@@ -145,6 +146,7 @@ export async function POST(req: Request) {
       { coachId: coach.coachId },
       { $push: { ratings: newReview._id } }
     );
+    invalidateCoachesCache();
 
     return NextResponse.json(
       {
