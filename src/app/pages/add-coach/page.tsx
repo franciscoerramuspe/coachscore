@@ -3,8 +3,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Loader2, X } from 'lucide-react';
+import { SchoolLogo } from '@/components/SchoolLogo';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -71,15 +71,7 @@ const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             </p>
           </div>
           {schoolLogo && (
-            <div className="h-11 w-11 shrink-0 rounded-lg bg-white p-1.5 flex items-center justify-center">
-              <Image
-                src={schoolLogo}
-                alt={`${schoolName} logo`}
-                width={32}
-                height={32}
-                className="max-h-8 w-auto object-contain"
-              />
-            </div>
+            <SchoolLogo src={schoolLogo} schoolName={schoolName} size="md" />
           )}
         </div>
 
@@ -422,17 +414,11 @@ const AddCoachPage: React.FC = () => {
               {selectedSchool ? (
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-yellow-400/45 bg-white/[0.04] px-3.5 py-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {selectedSchool.logo && (
-                      <div className="h-6 w-6 rounded bg-white p-0.5 flex items-center justify-center shrink-0">
-                        <Image
-                          src={selectedSchool.logo}
-                          alt={`${selectedSchool.name} logo`}
-                          width={20}
-                          height={20}
-                          className="max-h-5 w-auto object-contain"
-                        />
-                      </div>
-                    )}
+                    <SchoolLogo
+                      src={selectedSchool.logo}
+                      schoolName={selectedSchool.name}
+                      size="xs"
+                    />
                     <span className="text-sm font-medium text-white truncate">
                       {selectedSchool.name}
                     </span>
@@ -478,17 +464,11 @@ const AddCoachPage: React.FC = () => {
                           }}
                         >
                           <span className="truncate">{school.name}</span>
-                          {school.logo && (
-                            <div className="h-6 w-6 rounded bg-white p-0.5 flex items-center justify-center shrink-0">
-                              <Image
-                                src={school.logo}
-                                alt={`${school.name} logo`}
-                                width={20}
-                                height={20}
-                                className="max-h-5 w-auto object-contain"
-                              />
-                            </div>
-                          )}
+                          <SchoolLogo
+                            src={school.logo}
+                            schoolName={school.name}
+                            size="xs"
+                          />
                         </button>
                       ))}
                     </div>

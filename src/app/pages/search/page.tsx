@@ -3,8 +3,8 @@
 import React, { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Search, Loader2, X, ChevronRight, Star } from 'lucide-react';
+import { SchoolLogo } from '@/components/SchoolLogo';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -364,17 +364,11 @@ function SearchContent() {
                     className="group flex items-center justify-between gap-4 px-5 py-4 hover:bg-white/[0.05] transition-colors"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      {result.logo && (
-                        <div className="h-9 w-9 shrink-0 rounded-lg bg-white p-1 flex items-center justify-center">
-                          <Image
-                            src={result.logo}
-                            alt={`${result.name} logo`}
-                            width={32}
-                            height={32}
-                            className="max-h-7 w-auto object-contain"
-                          />
-                        </div>
-                      )}
+                      <SchoolLogo
+                        src={result.logo}
+                        schoolName={result.name}
+                        size="sm"
+                      />
                       <h2 className="font-display text-base sm:text-lg font-semibold text-white group-hover:text-yellow-400 transition-colors truncate">
                         {result.name}
                       </h2>
