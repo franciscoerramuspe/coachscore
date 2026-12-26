@@ -4,28 +4,19 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SchoolLogo } from '@/components/SchoolLogo';
+import {
+  searchCoachesAsync,
+  searchCoachesSync,
+  searchSchoolsAsync,
+  searchSchoolsSync,
+  warmSearchIndex,
+  type CoachSearchItem,
+  type SchoolSearchItem,
+} from '@/lib/client-search';
 
-interface SchoolSuggestion {
-  schoolId: string;
-  name: string;
-  logo?: string;
-}
+type SuggestionItem = SchoolSearchItem | CoachSearchItem;
 
-interface CoachSuggestion {
-  coachId: string;
-  coachFirstName: string;
-  coachLastName: string;
-  schoolId: string;
-  schoolName: string;
-  schoolLogo?: string;
-  sportName: string;
-  averageRating?: number;
-  reviewCount?: number;
-}
-
-type SuggestionItem = SchoolSuggestion | CoachSuggestion;
-
-function isCoachSuggestion(item: SuggestionItem): item is CoachSuggestion {
+function isCoachSuggestion(item: SuggestionItem): item is CoachSearchItem {
   return 'coachId' in item;
 }
 
@@ -43,10 +34,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
 }
 
 const SUGGESTION_LIMIT = 3;
-const suggestionCache = new Map<
-  string,
-  { items: SuggestionItem[]; total: number }
->();
+const FALLBACK_DEBOUNCE_MS = 50;
 
 export const HomeSearchBar: React.FC = () => {
   const router = useRouter();
@@ -61,12 +49,22 @@ export const HomeSearchBar: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchSuggestions = useCallback(
-    async (rawQuery: string, type: 'coach' | 'school') => {
+  const cancelPending = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
+
+  const runSearch = useCallback(
+    (rawQuery: string, type: 'coach' | 'school') => {
       const trimmed = rawQuery.trim();
       if (!trimmed) {
-        abortRef.current?.abort();
+        cancelPending();
         setSuggestions([]);
         setTotalMatches(0);
         setHasResolved(false);
@@ -76,11 +74,16 @@ export const HomeSearchBar: React.FC = () => {
         return;
       }
 
-      const cacheKey = `${type}:${trimmed.toLowerCase()}`;
-      const cached = suggestionCache.get(cacheKey);
-      if (cached) {
-        setSuggestions(cached.items);
-        setTotalMatches(cached.total);
+      // 0ms synchronous instant path when local index or query/prefix cache hits
+      const syncResult =
+        type === 'school'
+          ? searchSchoolsSync(trimmed, SUGGESTION_LIMIT, 0)
+          : searchCoachesSync(trimmed, SUGGESTION_LIMIT, 0);
+
+      if (syncResult) {
+        cancelPending();
+        setSuggestions(syncResult.items);
+        setTotalMatches(syncResult.total);
         setHasResolved(true);
         setIsLoading(false);
         setIsOpen(true);
@@ -88,75 +91,47 @@ export const HomeSearchBar: React.FC = () => {
         return;
       }
 
-      abortRef.current?.abort();
+      // Async fallback only while compact index is first warming or for large catalogs
+      cancelPending();
       const controller = new AbortController();
       abortRef.current = controller;
       setIsLoading(true);
 
-      try {
-        const endpoint =
-          type === 'school' ? '/api/schools/search' : '/api/coaches/search';
-        const res = await fetch(
-          `${endpoint}?q=${encodeURIComponent(trimmed)}&limit=${SUGGESTION_LIMIT}&offset=0`,
-          { signal: controller.signal }
-        );
-        if (!res.ok) {
-          throw new Error('Suggestion lookup failed');
-        }
-
-        const data = await res.json();
-        if (controller.signal.aborted) return;
-
-        const items: SuggestionItem[] = (
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        const promise =
           type === 'school'
-            ? Array.isArray(data.schools)
-              ? data.schools
-              : []
-            : Array.isArray(data.coachesWithNames)
-              ? data.coachesWithNames
-              : []
-        ).slice(0, SUGGESTION_LIMIT);
+            ? searchSchoolsAsync(trimmed, SUGGESTION_LIMIT, 0, controller.signal)
+            : searchCoachesAsync(trimmed, SUGGESTION_LIMIT, 0, controller.signal);
 
-        const total = typeof data.total === 'number' ? data.total : items.length;
-
-        if (suggestionCache.size > 60) {
-          suggestionCache.clear();
-        }
-        suggestionCache.set(cacheKey, { items, total });
-
-        setSuggestions(items);
-        setTotalMatches(total);
-        setHasResolved(true);
-        setIsOpen(true);
-        setActiveIndex(-1);
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-        setSuggestions([]);
-        setTotalMatches(0);
-        setHasResolved(false);
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
+        promise
+          .then((result) => {
+            if (controller.signal.aborted) return;
+            setSuggestions(result.items);
+            setTotalMatches(result.total);
+            setHasResolved(true);
+            setIsOpen(true);
+            setActiveIndex(-1);
+          })
+          .catch((err) => {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            setSuggestions([]);
+            setTotalMatches(0);
+            setHasResolved(false);
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setIsLoading(false);
+            }
+          });
+      }, FALLBACK_DEBOUNCE_MS);
     },
-    []
+    [cancelPending]
   );
 
   useEffect(() => {
-    const trimmed = query.trim();
-    const timer = setTimeout(
-      () => {
-        void fetchSuggestions(query, searchType);
-      },
-      trimmed ? 120 : 0
-    );
-    return () => clearTimeout(timer);
-  }, [query, searchType, fetchSuggestions]);
-
-  useEffect(() => {
-    return () => abortRef.current?.abort();
-  }, []);
+    return () => cancelPending();
+  }, [cancelPending]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -229,10 +204,17 @@ export const HomeSearchBar: React.FC = () => {
   const handleTypeSwitch = (nextType: 'coach' | 'school') => {
     if (nextType === searchType) return;
     setSearchType(nextType);
-    setSuggestions([]);
-    setTotalMatches(0);
-    setHasResolved(false);
-    setActiveIndex(-1);
+    void warmSearchIndex(nextType === 'school' ? 'schools' : 'coaches');
+    if (query.trim()) {
+      runSearch(query, nextType);
+    } else {
+      cancelPending();
+      setSuggestions([]);
+      setTotalMatches(0);
+      setHasResolved(false);
+      setIsLoading(false);
+      setActiveIndex(-1);
+    }
   };
 
   const trimmedQuery = query.trim();
@@ -251,6 +233,8 @@ export const HomeSearchBar: React.FC = () => {
             type="button"
             id="hero-type-coach"
             aria-pressed={searchType === 'coach'}
+            onMouseEnter={() => void warmSearchIndex('coaches')}
+            onFocus={() => void warmSearchIndex('coaches')}
             onClick={() => handleTypeSwitch('coach')}
             className={`pb-1 font-medium border-b-2 transition-colors ${
               searchType === 'coach'
@@ -264,6 +248,8 @@ export const HomeSearchBar: React.FC = () => {
             type="button"
             id="hero-type-school"
             aria-pressed={searchType === 'school'}
+            onMouseEnter={() => void warmSearchIndex('schools')}
+            onFocus={() => void warmSearchIndex('schools')}
             onClick={() => handleTypeSwitch('school')}
             className={`pb-1 font-medium border-b-2 transition-colors ${
               searchType === 'school'
@@ -302,12 +288,18 @@ export const HomeSearchBar: React.FC = () => {
             autoComplete="off"
             value={query}
             onChange={(e) => {
-              setQuery(e.target.value);
-              if (!e.target.value.trim()) {
-                setIsOpen(false);
-              }
+              const nextValue = e.target.value;
+              setQuery(nextValue);
+              runSearch(nextValue, searchType);
             }}
             onFocus={() => {
+              // Warm both indexes silently on focus so typing & tab switches are 0ms; zero cost on initial page load
+              void warmSearchIndex(
+                searchType === 'school' ? 'schools' : 'coaches'
+              );
+              void warmSearchIndex(
+                searchType === 'school' ? 'coaches' : 'schools'
+              );
               if (trimmedQuery && (suggestions.length > 0 || hasResolved)) {
                 setIsOpen(true);
               }

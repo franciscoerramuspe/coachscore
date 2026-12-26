@@ -1,92 +1,78 @@
 'use client';
 
-import React, { Suspense, useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Search, Loader2, X, ChevronRight, Star } from 'lucide-react';
 import { SchoolLogo } from '@/components/SchoolLogo';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import {
+  searchCoachesAsync,
+  searchCoachesSync,
+  searchSchoolsAsync,
+  searchSchoolsSync,
+  warmSearchIndex,
+  type CoachSearchItem,
+  type SchoolSearchItem,
+} from '@/lib/client-search';
 
-interface SchoolResult {
-  schoolId: string;
-  name: string;
-  logo?: string;
-}
-
-interface CoachResult {
-  coachId: string;
-  coachFirstName: string;
-  coachLastName: string;
-  schoolId: string;
-  schoolName: string;
-  schoolLogo?: string;
-  sportId: string;
-  sportName: string;
-  averageRating?: number;
-  reviewCount?: number;
-}
-
-type SearchResult = SchoolResult | CoachResult;
+type SearchResult = SchoolSearchItem | CoachSearchItem;
 
 const PAGE_SIZE = 10;
+const FALLBACK_DEBOUNCE_MS = 60;
 
-function isCoachResult(item: SearchResult): item is CoachResult {
+function isCoachResult(item: SearchResult): item is CoachSearchItem {
   return 'coachId' in item;
 }
-
-const searchCache = new Map<string, { items: SearchResult[]; total: number }>();
 
 function SearchContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const initialType =
+  const initialType: 'coach' | 'school' =
     searchParams.get('type') === 'school' ? 'school' : 'coach';
   const initialQuery = searchParams.get('q') ?? '';
+  const initialTrimmed = initialQuery.trim();
+  const initialSync = initialTrimmed
+    ? initialType === 'school'
+      ? searchSchoolsSync(initialTrimmed, PAGE_SIZE, 0)
+      : searchCoachesSync(initialTrimmed, PAGE_SIZE, 0)
+    : null;
 
   const [searchType, setSearchType] = useState<'coach' | 'school'>(initialType);
   const [searchQuery, setSearchQuery] = useState(initialQuery);
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [total, setTotal] = useState(0);
-  const [isLoading, setIsLoading] = useState(Boolean(initialQuery.trim()));
+  const [results, setResults] = useState<SearchResult[]>(
+    initialSync?.items ?? []
+  );
+  const [total, setTotal] = useState(initialSync?.total ?? 0);
+  const [isLoading, setIsLoading] = useState(
+    Boolean(initialTrimmed && !initialSync)
+  );
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState('');
-  const [hasSearched, setHasSearched] = useState(false);
-  const hasInitialFetchedRef = React.useRef(false);
-  const abortControllerRef = React.useRef<AbortController | null>(null);
+  const [hasSearched, setHasSearched] = useState(Boolean(initialSync));
 
-  const fetchResults = useCallback(
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialHydratedRef = useRef(Boolean(initialSync));
+
+  const cancelPending = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  }, []);
+
+  const executeAsyncSearch = useCallback(
     async (
-      query: string,
+      trimmed: string,
       type: 'coach' | 'school',
       offset: number,
       append: boolean
     ) => {
-      const trimmed = query.trim();
-      if (!trimmed) {
-        abortControllerRef.current?.abort();
-        setResults([]);
-        setTotal(0);
-        setHasSearched(false);
-        setError('');
-        setIsLoading(false);
-        return;
-      }
-
-      const cacheKey = `${type}:${trimmed.toLowerCase()}:${offset}`;
-      if (!append) {
-        const cached = searchCache.get(cacheKey);
-        if (cached) {
-          setResults(cached.items);
-          setTotal(cached.total);
-          setHasSearched(true);
-          setError('');
-          setIsLoading(false);
-          return;
-        }
-      }
-
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -99,44 +85,24 @@ function SearchContent() {
       }
 
       try {
-        const endpoint =
-          type === 'school' ? '/api/schools/search' : '/api/coaches/search';
-        const response = await fetch(
-          `${endpoint}?q=${encodeURIComponent(trimmed)}&limit=${PAGE_SIZE}&offset=${offset}`,
-          { signal: controller.signal }
-        );
-
-        if (!response.ok) {
-          const errBody = await response.json().catch(() => ({}));
-          throw new Error(
-            errBody.error || `Failed to fetch ${type}s. Please try again.`
-          );
-        }
-
-        const data = await response.json();
-        if (controller.signal.aborted) return;
-
-        const incoming: SearchResult[] =
+        const res =
           type === 'school'
-            ? Array.isArray(data.schools)
-              ? data.schools
-              : []
-            : Array.isArray(data.coachesWithNames)
-              ? data.coachesWithNames
-              : [];
+            ? await searchSchoolsAsync(
+                trimmed,
+                PAGE_SIZE,
+                offset,
+                controller.signal
+              )
+            : await searchCoachesAsync(
+                trimmed,
+                PAGE_SIZE,
+                offset,
+                controller.signal
+              );
 
-        const nextTotal =
-          typeof data.total === 'number' ? data.total : incoming.length;
-
-        if (!append) {
-          if (searchCache.size > 50) {
-            searchCache.clear();
-          }
-          searchCache.set(cacheKey, { items: incoming, total: nextTotal });
-        }
-
-        setTotal(nextTotal);
-        setResults((prev) => (append ? [...prev, ...incoming] : incoming));
+        if (controller.signal.aborted) return;
+        setTotal(res.total);
+        setResults((prev) => (append ? [...prev, ...res.items] : res.items));
         setHasSearched(true);
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
@@ -156,28 +122,71 @@ function SearchContent() {
     []
   );
 
+  const runSearch = useCallback(
+    (rawQuery: string, type: 'coach' | 'school', immediate = false) => {
+      const trimmed = rawQuery.trim();
+      if (!trimmed) {
+        cancelPending();
+        setResults([]);
+        setTotal(0);
+        setHasSearched(false);
+        setError('');
+        setIsLoading(false);
+        return;
+      }
+
+      // 0ms synchronous instant path when local index or query/prefix cache hits
+      const sync =
+        type === 'school'
+          ? searchSchoolsSync(trimmed, PAGE_SIZE, 0)
+          : searchCoachesSync(trimmed, PAGE_SIZE, 0);
+
+      if (sync) {
+        cancelPending();
+        setResults(sync.items);
+        setTotal(sync.total);
+        setHasSearched(true);
+        setError('');
+        setIsLoading(false);
+        return;
+      }
+
+      cancelPending();
+      if (immediate) {
+        void executeAsyncSearch(trimmed, type, 0, false);
+        return;
+      }
+
+      setIsLoading(true);
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        void executeAsyncSearch(trimmed, type, 0, false);
+      }, FALLBACK_DEBOUNCE_MS);
+    },
+    [cancelPending, executeAsyncSearch]
+  );
+
+  // Warm both search indexes on mount so switching tabs & typing are 0ms instant
   useEffect(() => {
-    const isInitial = !hasInitialFetchedRef.current;
-    hasInitialFetchedRef.current = true;
-    const delay = isInitial && searchQuery.trim() ? 0 : 150;
+    void warmSearchIndex(initialType === 'school' ? 'schools' : 'coaches');
+    void warmSearchIndex(initialType === 'school' ? 'coaches' : 'schools');
 
-    const timer = setTimeout(() => {
-      void fetchResults(searchQuery, searchType, 0, false);
-    }, delay);
+    if (initialTrimmed && !initialHydratedRef.current) {
+      const timer = setTimeout(() => {
+        void executeAsyncSearch(initialTrimmed, initialType, 0, false);
+      }, 0);
+      return () => {
+        clearTimeout(timer);
+        cancelPending();
+      };
+    }
 
-    return () => clearTimeout(timer);
-  }, [searchQuery, searchType, fetchResults]);
-
-  useEffect(() => {
-    return () => abortControllerRef.current?.abort();
-  }, []);
+    return () => cancelPending();
+  }, [initialTrimmed, initialType, executeAsyncSearch, cancelPending]);
 
   const handleTypeChange = (nextType: 'coach' | 'school') => {
     if (nextType === searchType) return;
     setSearchType(nextType);
-    setResults([]);
-    setTotal(0);
-    setHasSearched(false);
     setError('');
     const params = new URLSearchParams();
     params.set('type', nextType);
@@ -185,11 +194,31 @@ function SearchContent() {
       params.set('q', searchQuery.trim());
     }
     router.replace(`/pages/search?${params.toString()}`, { scroll: false });
+    runSearch(searchQuery, nextType, true);
+  };
+
+  const handleQueryChange = (nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    runSearch(nextQuery, searchType, false);
   };
 
   const handleLoadMore = () => {
     if (isLoadingMore || results.length >= total) return;
-    fetchResults(searchQuery, searchType, results.length, true);
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    const syncPage =
+      searchType === 'school'
+        ? searchSchoolsSync(trimmed, PAGE_SIZE, results.length)
+        : searchCoachesSync(trimmed, PAGE_SIZE, results.length);
+
+    if (syncPage) {
+      setResults((prev) => [...prev, ...syncPage.items]);
+      setTotal(syncPage.total);
+      return;
+    }
+
+    void executeAsyncSearch(trimmed, searchType, results.length, true);
   };
 
   const hasMore = results.length < total;
@@ -248,7 +277,7 @@ function SearchContent() {
               type="text"
               value={searchQuery}
               maxLength={100}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleQueryChange(e.target.value)}
               placeholder={
                 searchType === 'coach'
                   ? 'Search by coach name...'
@@ -260,7 +289,7 @@ function SearchContent() {
               <button
                 type="button"
                 aria-label="Clear search"
-                onClick={() => setSearchQuery('')}
+                onClick={() => handleQueryChange('')}
                 className="absolute right-3 rounded p-1 text-blue-200/70 hover:text-white"
               >
                 <X className="h-4 w-4" />

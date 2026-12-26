@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Loader2, X } from 'lucide-react';
@@ -18,17 +18,21 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/hooks/use-toast';
+import {
+  invalidateClientCoachIndex,
+  searchSchoolsAsync,
+  searchSchoolsSync,
+  searchSportsAsync,
+  searchSportsSync,
+  warmSearchIndex,
+  type SchoolSearchItem,
+  type SportSearchItem,
+} from '@/lib/client-search';
 
-interface School {
-  schoolId: string;
-  name: string;
-  logo?: string;
-}
+type School = SchoolSearchItem;
+type Sport = SportSearchItem;
 
-interface Sport {
-  sportId: string;
-  name: string;
-}
+const FALLBACK_DEBOUNCE_MS = 60;
 
 interface ConfirmationModalProps {
   isOpen: boolean;
@@ -140,127 +144,130 @@ const AddCoachPage: React.FC = () => {
   const [existingCoachId, setExistingCoachId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState('');
 
-  const schoolAbortRef = React.useRef<AbortController | null>(null);
-  const sportAbortRef = React.useRef<AbortController | null>(null);
-  const schoolCacheRef = React.useRef<Map<string, School[]>>(new Map());
-  const sportCacheRef = React.useRef<Map<string, Sport[]>>(new Map());
+  const schoolAbortRef = useRef<AbortController | null>(null);
+  const sportAbortRef = useRef<AbortController | null>(null);
+  const schoolTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const searchSchools = useCallback(async (query: string) => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      schoolAbortRef.current?.abort();
-      setFilteredSchools([]);
-      setIsSearchingSchools(false);
-      return;
+  const cancelSchoolSearch = useCallback(() => {
+    if (schoolTimerRef.current) {
+      clearTimeout(schoolTimerRef.current);
+      schoolTimerRef.current = null;
     }
-
-    const cacheKey = trimmed.toLowerCase();
-    const cached = schoolCacheRef.current.get(cacheKey);
-    if (cached) {
-      setFilteredSchools(cached);
-      setIsSearchingSchools(false);
-      return;
-    }
-
     schoolAbortRef.current?.abort();
-    const controller = new AbortController();
-    schoolAbortRef.current = controller;
-
-    setIsSearchingSchools(true);
-    try {
-      const response = await fetch(
-        `/api/schools/search?q=${encodeURIComponent(trimmed)}&limit=6`,
-        { signal: controller.signal }
-      );
-      if (!response.ok) {
-        throw new Error('Failed to fetch schools');
-      }
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      const list = Array.isArray(data.schools) ? data.schools : [];
-      if (schoolCacheRef.current.size > 40) schoolCacheRef.current.clear();
-      schoolCacheRef.current.set(cacheKey, list);
-      setFilteredSchools(list);
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      console.error('Error fetching schools:', err);
-      setError('Could not load school suggestions. Please try again.');
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsSearchingSchools(false);
-      }
-    }
+    schoolAbortRef.current = null;
   }, []);
 
-  const searchSports = useCallback(async (query: string) => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      sportAbortRef.current?.abort();
-      setFilteredSports([]);
-      setIsSearchingSports(false);
-      return;
+  const cancelSportSearch = useCallback(() => {
+    if (sportTimerRef.current) {
+      clearTimeout(sportTimerRef.current);
+      sportTimerRef.current = null;
     }
-
-    const cacheKey = trimmed.toLowerCase();
-    const cached = sportCacheRef.current.get(cacheKey);
-    if (cached) {
-      setFilteredSports(cached);
-      setIsSearchingSports(false);
-      return;
-    }
-
     sportAbortRef.current?.abort();
-    const controller = new AbortController();
-    sportAbortRef.current = controller;
+    sportAbortRef.current = null;
+  }, []);
 
-    setIsSearchingSports(true);
-    try {
-      const response = await fetch(
-        `/api/sports/search?q=${encodeURIComponent(trimmed)}&limit=6`,
-        { signal: controller.signal }
-      );
-      if (!response.ok) {
-        throw new Error('Failed to fetch sports');
+  const handleSchoolQueryChange = useCallback(
+    (nextQuery: string) => {
+      setSchoolQuery(nextQuery);
+      const trimmed = nextQuery.trim();
+      if (!trimmed) {
+        cancelSchoolSearch();
+        setFilteredSchools([]);
+        setIsSearchingSchools(false);
+        return;
       }
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      const list = Array.isArray(data.sports) ? data.sports : [];
-      if (sportCacheRef.current.size > 40) sportCacheRef.current.clear();
-      sportCacheRef.current.set(cacheKey, list);
-      setFilteredSports(list);
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      console.error('Error fetching sports:', err);
-      setError('Could not load sport suggestions. Please try again.');
-    } finally {
-      if (!controller.signal.aborted) {
+
+      const sync = searchSchoolsSync(trimmed, 6, 0);
+      if (sync) {
+        cancelSchoolSearch();
+        setFilteredSchools(sync.items);
+        setIsSearchingSchools(false);
+        return;
+      }
+
+      cancelSchoolSearch();
+      const controller = new AbortController();
+      schoolAbortRef.current = controller;
+      setIsSearchingSchools(true);
+
+      schoolTimerRef.current = setTimeout(() => {
+        schoolTimerRef.current = null;
+        searchSchoolsAsync(trimmed, 6, 0, controller.signal)
+          .then((res) => {
+            if (controller.signal.aborted) return;
+            setFilteredSchools(res.items);
+          })
+          .catch((err) => {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            console.error('Error fetching schools:', err);
+            setError('Could not load school suggestions. Please try again.');
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setIsSearchingSchools(false);
+            }
+          });
+      }, FALLBACK_DEBOUNCE_MS);
+    },
+    [cancelSchoolSearch]
+  );
+
+  const handleSportQueryChange = useCallback(
+    (nextQuery: string) => {
+      setSportQuery(nextQuery);
+      const trimmed = nextQuery.trim();
+      if (!trimmed) {
+        cancelSportSearch();
+        setFilteredSports([]);
         setIsSearchingSports(false);
+        return;
       }
-    }
-  }, []);
 
-  useEffect(() => {
-    if (selectedSchool) return;
-    const timer = setTimeout(() => {
-      void searchSchools(schoolQuery);
-    }, 140);
-    return () => clearTimeout(timer);
-  }, [schoolQuery, selectedSchool, searchSchools]);
+      const sync = searchSportsSync(trimmed, 6, 0);
+      if (sync) {
+        cancelSportSearch();
+        setFilteredSports(sync.items);
+        setIsSearchingSports(false);
+        return;
+      }
 
-  useEffect(() => {
-    if (selectedSport) return;
-    const timer = setTimeout(() => {
-      void searchSports(sportQuery);
-    }, 140);
-    return () => clearTimeout(timer);
-  }, [sportQuery, selectedSport, searchSports]);
+      cancelSportSearch();
+      const controller = new AbortController();
+      sportAbortRef.current = controller;
+      setIsSearchingSports(true);
 
+      sportTimerRef.current = setTimeout(() => {
+        sportTimerRef.current = null;
+        searchSportsAsync(trimmed, 6, 0, controller.signal)
+          .then((res) => {
+            if (controller.signal.aborted) return;
+            setFilteredSports(res.items);
+          })
+          .catch((err) => {
+            if ((err as { name?: string })?.name === 'AbortError') return;
+            console.error('Error fetching sports:', err);
+            setError('Could not load sport suggestions. Please try again.');
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) {
+              setIsSearchingSports(false);
+            }
+          });
+      }, FALLBACK_DEBOUNCE_MS);
+    },
+    [cancelSportSearch]
+  );
+
+  // Warm both schools and sports indexes immediately on mount for 0ms autocomplete
   useEffect(() => {
+    void warmSearchIndex('schools');
+    void warmSearchIndex('sports');
     return () => {
-      schoolAbortRef.current?.abort();
-      sportAbortRef.current?.abort();
+      cancelSchoolSearch();
+      cancelSportSearch();
     };
-  }, []);
+  }, [cancelSchoolSearch, cancelSportSearch]);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -311,6 +318,7 @@ const AddCoachPage: React.FC = () => {
         throw new Error(data.error || 'Failed to add coach');
       }
 
+      invalidateClientCoachIndex();
       setIsModalOpen(false);
       toast({
         title: 'Coach added',
@@ -442,7 +450,7 @@ const AddCoachPage: React.FC = () => {
                     type="text"
                     id="school"
                     value={schoolQuery}
-                    onChange={(e) => setSchoolQuery(e.target.value)}
+                    onChange={(e) => handleSchoolQueryChange(e.target.value)}
                     placeholder="Search for a school..."
                     className="h-11 rounded-lg border-white/15 bg-[#090f29]/75 text-white placeholder:text-blue-200/45 pr-10 focus-visible:ring-yellow-400/60"
                     autoComplete="off"
@@ -506,7 +514,7 @@ const AddCoachPage: React.FC = () => {
                     type="text"
                     id="sport"
                     value={sportQuery}
-                    onChange={(e) => setSportQuery(e.target.value)}
+                    onChange={(e) => handleSportQueryChange(e.target.value)}
                     placeholder="Search for a sport..."
                     className="h-11 rounded-lg border-white/15 bg-[#090f29]/75 text-white placeholder:text-blue-200/45 pr-10 focus-visible:ring-yellow-400/60"
                     autoComplete="off"
