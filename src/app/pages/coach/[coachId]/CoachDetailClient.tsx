@@ -2,9 +2,9 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useAuth } from '@clerk/nextjs';
 import { ArrowLeft, Loader2, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { SchoolLogo } from '@/components/SchoolLogo';
 import StarRating from '@/components/StarRating/page';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -405,15 +405,12 @@ export default function CoachDetailClient({
                     className="inline-flex items-center gap-2 hover:text-yellow-400 transition-colors font-medium"
                   >
                     {coach.schoolLogo && (
-                      <span className="flex h-5 w-5 items-center justify-center rounded bg-white p-0.5">
-                        <Image
-                          src={coach.schoolLogo}
-                          alt={`${coach.schoolName} logo`}
-                          width={16}
-                          height={16}
-                          className="h-4 w-4 object-contain"
-                        />
-                      </span>
+                      <SchoolLogo
+                        src={coach.schoolLogo}
+                        schoolName={coach.schoolName}
+                        size="xs"
+                        priority
+                      />
                     )}
                     {coach.schoolName}
                   </Link>

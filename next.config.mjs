@@ -3,12 +3,12 @@ const isDev = process.env.NODE_ENV !== 'production';
 
 const cspDirectives = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://*.clerk.accounts.dev https://*.clerk.com https://clerk.com https://*.coach-score.com https://challenges.cloudflare.com`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://*.clerk.accounts.dev https://*.accounts.dev https://*.clerk.com https://clerk.com https://*.coach-score.com https://challenges.cloudflare.com`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data: blob: https://img.clerk.com https://*.clerk.com https://*.clerk.accounts.dev https://*.coach-score.com",
+  "img-src 'self' data: blob: https:",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://clerk.com https://*.coach-score.com https://clerk-telemetry.com",
-  "frame-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://*.coach-score.com https://challenges.cloudflare.com",
+  "connect-src 'self' https://*.clerk.accounts.dev https://*.accounts.dev https://*.clerk.com https://clerk.com https://*.coach-score.com https://clerk-telemetry.com",
+  "frame-src 'self' https://*.clerk.accounts.dev https://*.accounts.dev https://*.clerk.com https://*.coach-score.com https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -50,6 +50,14 @@ const nextConfig = {
       {
         protocol: 'https',
         hostname: '**.clerk.com',
+      },
+      {
+        protocol: 'https',
+        hostname: 'www.ncaa.com',
+      },
+      {
+        protocol: 'https',
+        hostname: '**.ncaa.com',
       },
     ],
   },

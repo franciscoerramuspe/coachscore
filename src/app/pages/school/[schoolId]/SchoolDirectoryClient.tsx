@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState, useMemo } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, ChevronRight, Loader2, Search, Star } from 'lucide-react';
+import { SchoolLogo } from '@/components/SchoolLogo';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -145,17 +145,12 @@ export default function SchoolDirectoryClient({
 
         <section className="glass-panel p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="flex items-center gap-5">
-            {school.logo && (
-              <div className="relative h-20 w-20 shrink-0 rounded-xl bg-white overflow-hidden shadow">
-                <Image
-                  src={school.logo}
-                  alt={`${school.name} athletics logo`}
-                  fill
-                  sizes="80px"
-                  className="object-contain p-2"
-                />
-              </div>
-            )}
+            <SchoolLogo
+              src={school.logo}
+              schoolName={school.name}
+              size="lg"
+              priority
+            />
             <div className="space-y-1">
               <h1 className="font-display text-2xl sm:text-4xl font-bold text-yellow-400">
                 {school.name}
