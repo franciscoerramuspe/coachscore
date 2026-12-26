@@ -10,7 +10,7 @@ import {
 
 export async function GET(
   req: Request,
-  { params }: { params: { sportId: string } }
+  { params }: { params: Promise<{ sportId: string }> }
 ) {
   const rl = checkRateLimit({
     namespace: 'sports:detail',
@@ -22,7 +22,8 @@ export async function GET(
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const parsedId = idParamSchema.safeParse(params.sportId);
+  const { sportId } = await params;
+  const parsedId = idParamSchema.safeParse(sportId);
   if (!parsedId.success) {
     return NextResponse.json({ error: 'Invalid sport ID' }, { status: 400 });
   }

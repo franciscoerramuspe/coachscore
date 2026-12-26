@@ -25,7 +25,6 @@ export interface RateLimitResult {
 const MAX_STORE_ENTRIES = 10_000;
 
 declare global {
-  // eslint-disable-next-line no-var
   var rateLimitStore: Map<string, RateLimitEntry> | undefined;
 }
 

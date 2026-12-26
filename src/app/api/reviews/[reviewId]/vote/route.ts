@@ -12,9 +12,9 @@ import {
 
 export async function POST(
   req: Request,
-  { params }: { params: { reviewId: string } }
+  { params }: { params: Promise<{ reviewId: string }> }
 ) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json(
       { error: 'You must be signed in to vote' },
@@ -32,7 +32,8 @@ export async function POST(
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const parsedId = idParamSchema.safeParse(params.reviewId);
+  const { reviewId: rawReviewId } = await params;
+  const parsedId = idParamSchema.safeParse(rawReviewId);
   if (!parsedId.success) {
     return NextResponse.json({ error: 'Invalid review ID' }, { status: 400 });
   }

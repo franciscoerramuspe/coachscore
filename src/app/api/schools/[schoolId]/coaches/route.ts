@@ -12,7 +12,7 @@ import {
 
 export async function GET(
   req: Request,
-  { params }: { params: { schoolId: string } }
+  { params }: { params: Promise<{ schoolId: string }> }
 ) {
   const rl = checkRateLimit({
     namespace: 'schools:coaches',
@@ -24,7 +24,8 @@ export async function GET(
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const parsedId = idParamSchema.safeParse(params.schoolId);
+  const { schoolId: rawSchoolId } = await params;
+  const parsedId = idParamSchema.safeParse(rawSchoolId);
   if (!parsedId.success) {
     return NextResponse.json({ error: 'Invalid school ID' }, { status: 400 });
   }

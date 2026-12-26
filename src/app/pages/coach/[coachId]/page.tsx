@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useParams } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { ArrowLeft, Loader2, ThumbsDown, ThumbsUp } from 'lucide-react';
 import StarRating from '@/components/StarRating/page';
@@ -58,7 +59,9 @@ function formatDate(dateString: string) {
   });
 }
 
-export default function CoachPage({ params }: { params: { coachId: string } }) {
+export default function CoachPage() {
+  const params = useParams();
+  const coachId = typeof params.coachId === 'string' ? params.coachId : '';
   const { userId, isLoaded } = useAuth();
   const { toast } = useToast();
 
@@ -76,9 +79,10 @@ export default function CoachPage({ params }: { params: { coachId: string } }) {
   const [votingReviewId, setVotingReviewId] = useState<string | null>(null);
 
   const fetchCoachDetails = useCallback(async () => {
+    if (!coachId) return;
     try {
       const response = await fetch(
-        `/api/coaches/${encodeURIComponent(params.coachId)}`
+        `/api/coaches/${encodeURIComponent(coachId)}`
       );
       if (response.status === 404) {
         setCoach(null);
@@ -98,11 +102,47 @@ export default function CoachPage({ params }: { params: { coachId: string } }) {
     } finally {
       setIsLoading(false);
     }
-  }, [params.coachId]);
+  }, [coachId]);
 
   useEffect(() => {
-    fetchCoachDetails();
-  }, [fetchCoachDetails, userId]);
+    if (!coachId) return;
+    let cancelled = false;
+
+    const loadCoach = async () => {
+      try {
+        const response = await fetch(
+          `/api/coaches/${encodeURIComponent(coachId)}`
+        );
+        if (cancelled) return;
+        if (response.status === 404) {
+          setCoach(null);
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(`Failed to fetch coach details (${response.status})`);
+        }
+        const data: Coach = await response.json();
+        if (cancelled) return;
+        setCoach({
+          ...data,
+          ratings: Array.isArray(data.ratings) ? data.ratings : [],
+        });
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Error fetching coach details:', err);
+        setError('Unable to load coach details right now.');
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void loadCoach();
+    return () => {
+      cancelled = true;
+    };
+  }, [coachId, userId]);
 
   const stats = useMemo(() => {
     const reviews = coach?.ratings ?? [];
@@ -187,7 +227,7 @@ export default function CoachPage({ params }: { params: { coachId: string } }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          coachId: params.coachId,
+          coachId,
           sportKnowledgeRating,
           managementSkillsRating,
           likabilityRating,

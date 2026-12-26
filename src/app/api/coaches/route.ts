@@ -1,6 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { v4 as uuidv4 } from 'uuid';
 import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
 import School from '@/models/School';
@@ -13,7 +13,7 @@ import {
 } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json(
       { error: 'You must be signed in to add a coach' },
@@ -95,7 +95,7 @@ export async function POST(req: Request) {
     }
 
     const newCoach = new Coach({
-      coachId: uuidv4(),
+      coachId: randomUUID(),
       coachFirstName,
       coachLastName,
       schoolId: school,

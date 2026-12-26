@@ -13,9 +13,9 @@ import {
 
 export async function DELETE(
   _req: Request,
-  { params }: { params: { reviewId: string } }
+  { params }: { params: Promise<{ reviewId: string }> }
 ) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -30,7 +30,8 @@ export async function DELETE(
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const parsedId = idParamSchema.safeParse(params.reviewId);
+  const { reviewId: rawReviewId } = await params;
+  const parsedId = idParamSchema.safeParse(rawReviewId);
   if (!parsedId.success) {
     return NextResponse.json({ error: 'Invalid review ID' }, { status: 400 });
   }
@@ -86,9 +87,9 @@ export async function DELETE(
 
 export async function PUT(
   req: Request,
-  { params }: { params: { reviewId: string } }
+  { params }: { params: Promise<{ reviewId: string }> }
 ) {
-  const { userId } = auth();
+  const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -103,7 +104,8 @@ export async function PUT(
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const parsedId = idParamSchema.safeParse(params.reviewId);
+  const { reviewId: rawReviewId } = await params;
+  const parsedId = idParamSchema.safeParse(rawReviewId);
   if (!parsedId.success) {
     return NextResponse.json({ error: 'Invalid review ID' }, { status: 400 });
   }

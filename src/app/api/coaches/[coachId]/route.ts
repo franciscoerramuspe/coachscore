@@ -15,7 +15,7 @@ import {
 
 export async function GET(
   req: Request,
-  { params }: { params: { coachId: string } }
+  { params }: { params: Promise<{ coachId: string }> }
 ) {
   const rl = checkRateLimit({
     namespace: 'coaches:detail',
@@ -27,7 +27,8 @@ export async function GET(
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const parsedId = idParamSchema.safeParse(params.coachId);
+  const { coachId: rawCoachId } = await params;
+  const parsedId = idParamSchema.safeParse(rawCoachId);
   if (!parsedId.success) {
     return NextResponse.json({ error: 'Invalid coach ID' }, { status: 400 });
   }
@@ -37,7 +38,7 @@ export async function GET(
     const coachId = parsedId.data;
 
     // Derive userId strictly from Clerk session — never trust query parameters
-    const { userId } = auth();
+    const { userId } = await auth();
 
     const coach = await Coach.findOne({ coachId })
       .select('-_id coachId coachFirstName coachLastName schoolId sportId')
