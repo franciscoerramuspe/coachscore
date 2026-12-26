@@ -34,8 +34,6 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    "src/test-db.ts",
-    "src/db.js",
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
