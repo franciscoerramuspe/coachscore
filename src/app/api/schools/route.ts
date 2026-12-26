@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { connect } from '@/lib/db';
-import School from '@/models/School';
+import { getAllSchools } from '@/lib/catalog-cache';
 import { getClientIp } from '@/lib/security';
 import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
+
+const PUBLIC_CATALOG_CACHE = 'public, s-maxage=300, stale-while-revalidate=3600';
 
 export async function GET(req: Request) {
   const rl = checkRateLimit({
@@ -19,13 +20,10 @@ export async function GET(req: Request) {
   }
 
   try {
-    await connect();
-    const schools = await School.find()
-      .sort({ name: 1 })
-      .limit(500)
-      .select('-_id schoolId name logo')
-      .lean();
-    return NextResponse.json(schools);
+    const schools = await getAllSchools();
+    return NextResponse.json(schools.slice(0, 500), {
+      headers: { 'Cache-Control': PUBLIC_CATALOG_CACHE },
+    });
   } catch (error) {
     console.error('Error fetching schools:', error);
     return NextResponse.json(

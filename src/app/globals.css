@@ -37,7 +37,16 @@
   }
 
   body {
-    @apply text-white font-sans min-h-screen;
+    @apply text-white font-sans min-h-screen relative;
+    background-color: #0e1538;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
     background-color: #0e1538;
     background-image: linear-gradient(
       155deg,
@@ -45,7 +54,6 @@
       #131f4c 48%,
       #1a2d6b 100%
     );
-    background-attachment: fixed;
   }
 
   h1,

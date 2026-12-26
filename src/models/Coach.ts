@@ -13,5 +13,6 @@ const CoachSchema = new mongoose.Schema(
 );
 
 CoachSchema.index({ coachFirstName: 1, coachLastName: 1 });
+CoachSchema.index({ schoolId: 1, coachLastName: 1, coachFirstName: 1 });
 
 export default mongoose.models.Coach || mongoose.model('Coach', CoachSchema);

@@ -97,20 +97,21 @@ export async function POST(req: Request) {
   try {
     await connect();
 
-    const coach = await Coach.findOne({ coachId })
-      .select('coachId schoolId')
-      .lean<{ coachId: string; schoolId: string } | null>();
+    const [coach, existingReview] = await Promise.all([
+      Coach.findOne({ coachId })
+        .select('coachId schoolId')
+        .lean<{ coachId: string; schoolId: string } | null>(),
+      Review.findOne({
+        coachId,
+        reviewerId: userId,
+      })
+        .select('reviewId')
+        .lean(),
+    ]);
 
     if (!coach) {
       return NextResponse.json({ error: 'Coach not found' }, { status: 404 });
     }
-
-    const existingReview = await Review.findOne({
-      coachId: coach.coachId,
-      reviewerId: userId,
-    })
-      .select('reviewId')
-      .lean();
 
     if (existingReview) {
       return NextResponse.json(

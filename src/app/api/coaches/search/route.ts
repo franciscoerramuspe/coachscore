@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
 import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
-import School from '@/models/School';
-import Sport from '@/models/Sport';
 import Review from '@/models/Review';
+import { getSchoolsMap, getSportsMap } from '@/lib/catalog-cache';
 import { searchQuerySchema } from '@/lib/validation';
 import { escapeRegex, getClientIp, parsePagination } from '@/lib/security';
 import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
+
+const SEARCH_CACHE = 'public, s-maxage=30, stale-while-revalidate=300';
 
 export async function GET(req: Request) {
   const rl = checkRateLimit({
@@ -22,59 +23,63 @@ export async function GET(req: Request) {
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
+  const { searchParams } = new URL(req.url);
+  const parsedQuery = searchQuerySchema.safeParse(searchParams.get('q') ?? '');
+
+  if (!parsedQuery.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsedQuery.error.issues[0]?.message ?? 'Query parameter is required',
+      },
+      { status: 400 }
+    );
+  }
+
+  const { limit, offset } = parsePagination(searchParams, {
+    defaultLimit: 10,
+    maxLimit: 50,
+  });
+
+  const tokens = parsedQuery.data.split(/\s+/).filter(Boolean).slice(0, 4);
+  const escapedFull = escapeRegex(parsedQuery.data);
+
+  // Support both single-term and "First Last" queries safely with escaped regex
+  const filter =
+    tokens.length >= 2
+      ? {
+          $or: [
+            {
+              $and: [
+                {
+                  coachFirstName: {
+                    $regex: escapeRegex(tokens[0]),
+                    $options: 'i',
+                  },
+                },
+                {
+                  coachLastName: {
+                    $regex: escapeRegex(tokens.slice(1).join(' ')),
+                    $options: 'i',
+                  },
+                },
+              ],
+            },
+            { coachFirstName: { $regex: escapedFull, $options: 'i' } },
+            { coachLastName: { $regex: escapedFull, $options: 'i' } },
+          ],
+        }
+      : {
+          $or: [
+            { coachFirstName: { $regex: escapedFull, $options: 'i' } },
+            { coachLastName: { $regex: escapedFull, $options: 'i' } },
+          ],
+        };
+
   try {
     await connect();
-    const { searchParams } = new URL(req.url);
-    const parsedQuery = searchQuerySchema.safeParse(searchParams.get('q') ?? '');
 
-    if (!parsedQuery.success) {
-      return NextResponse.json(
-        { error: parsedQuery.error.issues[0]?.message ?? 'Query parameter is required' },
-        { status: 400 }
-      );
-    }
-
-    const { limit, offset } = parsePagination(searchParams, {
-      defaultLimit: 10,
-      maxLimit: 50,
-    });
-
-    const tokens = parsedQuery.data.split(/\s+/).filter(Boolean).slice(0, 4);
-    const escapedFull = escapeRegex(parsedQuery.data);
-
-    // Support both single-term and "First Last" queries safely with escaped regex
-    const filter =
-      tokens.length >= 2
-        ? {
-            $or: [
-              {
-                $and: [
-                  {
-                    coachFirstName: {
-                      $regex: escapeRegex(tokens[0]),
-                      $options: 'i',
-                    },
-                  },
-                  {
-                    coachLastName: {
-                      $regex: escapeRegex(tokens.slice(1).join(' ')),
-                      $options: 'i',
-                    },
-                  },
-                ],
-              },
-              { coachFirstName: { $regex: escapedFull, $options: 'i' } },
-              { coachLastName: { $regex: escapedFull, $options: 'i' } },
-            ],
-          }
-        : {
-            $or: [
-              { coachFirstName: { $regex: escapedFull, $options: 'i' } },
-              { coachLastName: { $regex: escapedFull, $options: 'i' } },
-            ],
-          };
-
-    const [coaches, total] = await Promise.all([
+    const [coaches, schoolMap, sportMap] = await Promise.all([
       Coach.find(filter)
         .skip(offset)
         .limit(limit)
@@ -88,23 +93,26 @@ export async function GET(req: Request) {
             sportId: string;
           }>
         >(),
-      Coach.countDocuments(filter),
+      getSchoolsMap(),
+      getSportsMap(),
     ]);
 
-    const schoolIds = Array.from(new Set(coaches.map((c) => c.schoolId)));
-    const sportIds = Array.from(new Set(coaches.map((c) => c.sportId)));
-    const coachIds = coaches.map((c) => c.coachId);
+    if (coaches.length === 0) {
+      return NextResponse.json(
+        { coachesWithNames: [], total: 0 },
+        { headers: { 'Cache-Control': SEARCH_CACHE } }
+      );
+    }
 
-    const [schools, sports, reviewStats] = await Promise.all([
-      School.find({ schoolId: { $in: schoolIds } })
-        .select('-_id schoolId name logo')
-        .lean<Array<{ schoolId: string; name: string; logo?: string }>>(),
-      Sport.find({ sportId: { $in: sportIds } })
-        .select('-_id sportId name')
-        .lean<Array<{ sportId: string; name: string }>>(),
-      Review.aggregate<
-        { _id: string; averageRating: number; reviewCount: number }
-      >([
+    const coachIds = coaches.map((c) => c.coachId);
+    const needsCount = offset > 0 || coaches.length === limit;
+
+    const [reviewStats, total] = await Promise.all([
+      Review.aggregate<{
+        _id: string;
+        averageRating: number;
+        reviewCount: number;
+      }>([
         { $match: { coachId: { $in: coachIds } } },
         {
           $group: {
@@ -114,10 +122,9 @@ export async function GET(req: Request) {
           },
         },
       ]),
+      needsCount ? Coach.countDocuments(filter) : Promise.resolve(coaches.length),
     ]);
 
-    const schoolMap = new Map(schools.map((s) => [s.schoolId, s]));
-    const sportMap = new Map(sports.map((s) => [s.sportId, s.name]));
     const statsMap = new Map(reviewStats.map((r) => [r._id, r]));
 
     const coachesWithNames = coaches.map((coach) => {
@@ -133,7 +140,10 @@ export async function GET(req: Request) {
       };
     });
 
-    return NextResponse.json({ coachesWithNames, total });
+    return NextResponse.json(
+      { coachesWithNames, total },
+      { headers: { 'Cache-Control': SEARCH_CACHE } }
+    );
   } catch (error) {
     console.error('Error searching coaches:', error);
     return NextResponse.json(

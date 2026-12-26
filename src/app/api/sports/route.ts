@@ -3,12 +3,15 @@ import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { connect } from '@/lib/db';
 import Sport from '@/models/Sport';
+import { getAllSports, invalidateSportsCache } from '@/lib/catalog-cache';
 import { createSportSchema } from '@/lib/validation';
 import { escapeRegex, getClientIp, parseJsonBody } from '@/lib/security';
 import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from '@/lib/rate-limit';
+
+const PUBLIC_CATALOG_CACHE = 'public, s-maxage=300, stale-while-revalidate=3600';
 
 export async function GET(req: Request) {
   const rl = checkRateLimit({
@@ -22,13 +25,10 @@ export async function GET(req: Request) {
   }
 
   try {
-    await connect();
-    const sports = await Sport.find()
-      .sort({ name: 1 })
-      .limit(200)
-      .select('-_id sportId name')
-      .lean();
-    return NextResponse.json(sports);
+    const sports = await getAllSports();
+    return NextResponse.json(sports.slice(0, 200), {
+      headers: { 'Cache-Control': PUBLIC_CATALOG_CACHE },
+    });
   } catch (error) {
     console.error('Error fetching sports:', error);
     return NextResponse.json(
@@ -90,6 +90,7 @@ export async function POST(req: Request) {
 
     const newSport = new Sport({ sportId: randomUUID(), name });
     await newSport.save();
+    invalidateSportsCache();
 
     return NextResponse.json(
       { sportId: newSport.sportId, name: newSport.name },

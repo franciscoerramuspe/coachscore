@@ -35,6 +35,8 @@ function isCoachResult(item: SearchResult): item is CoachResult {
   return 'coachId' in item;
 }
 
+const searchCache = new Map<string, { items: SearchResult[]; total: number }>();
+
 function SearchContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -47,10 +49,12 @@ function SearchContent() {
   const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [total, setTotal] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(Boolean(initialQuery.trim()));
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
+  const hasInitialFetchedRef = React.useRef(false);
+  const abortControllerRef = React.useRef<AbortController | null>(null);
 
   const fetchResults = useCallback(
     async (
@@ -61,12 +65,31 @@ function SearchContent() {
     ) => {
       const trimmed = query.trim();
       if (!trimmed) {
+        abortControllerRef.current?.abort();
         setResults([]);
         setTotal(0);
         setHasSearched(false);
         setError('');
+        setIsLoading(false);
         return;
       }
+
+      const cacheKey = `${type}:${trimmed.toLowerCase()}:${offset}`;
+      if (!append) {
+        const cached = searchCache.get(cacheKey);
+        if (cached) {
+          setResults(cached.items);
+          setTotal(cached.total);
+          setHasSearched(true);
+          setError('');
+          setIsLoading(false);
+          return;
+        }
+      }
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       if (append) {
         setIsLoadingMore(true);
@@ -79,7 +102,8 @@ function SearchContent() {
         const endpoint =
           type === 'school' ? '/api/schools/search' : '/api/coaches/search';
         const response = await fetch(
-          `${endpoint}?q=${encodeURIComponent(trimmed)}&limit=${PAGE_SIZE}&offset=${offset}`
+          `${endpoint}?q=${encodeURIComponent(trimmed)}&limit=${PAGE_SIZE}&offset=${offset}`,
+          { signal: controller.signal }
         );
 
         if (!response.ok) {
@@ -90,6 +114,8 @@ function SearchContent() {
         }
 
         const data = await response.json();
+        if (controller.signal.aborted) return;
+
         const incoming: SearchResult[] =
           type === 'school'
             ? Array.isArray(data.schools)
@@ -99,10 +125,21 @@ function SearchContent() {
               ? data.coachesWithNames
               : [];
 
-        setTotal(typeof data.total === 'number' ? data.total : incoming.length);
+        const nextTotal =
+          typeof data.total === 'number' ? data.total : incoming.length;
+
+        if (!append) {
+          if (searchCache.size > 50) {
+            searchCache.clear();
+          }
+          searchCache.set(cacheKey, { items: incoming, total: nextTotal });
+        }
+
+        setTotal(nextTotal);
         setResults((prev) => (append ? [...prev, ...incoming] : incoming));
         setHasSearched(true);
       } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
         console.error(`Error fetching ${type}s:`, err);
         setError(
           err instanceof Error
@@ -110,20 +147,30 @@ function SearchContent() {
             : `Failed to fetch ${type}s. Please try again.`
         );
       } finally {
-        setIsLoading(false);
-        setIsLoadingMore(false);
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
       }
     },
     []
   );
 
   useEffect(() => {
+    const isInitial = !hasInitialFetchedRef.current;
+    hasInitialFetchedRef.current = true;
+    const delay = isInitial && searchQuery.trim() ? 0 : 150;
+
     const timer = setTimeout(() => {
-      fetchResults(searchQuery, searchType, 0, false);
-    }, 280);
+      void fetchResults(searchQuery, searchType, 0, false);
+    }, delay);
 
     return () => clearTimeout(timer);
   }, [searchQuery, searchType, fetchResults]);
+
+  useEffect(() => {
+    return () => abortControllerRef.current?.abort();
+  }, []);
 
   const handleTypeChange = (nextType: 'coach' | 'school') => {
     if (nextType === searchType) return;

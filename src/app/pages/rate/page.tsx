@@ -44,43 +44,75 @@ const RatePage: React.FC = () => {
   const [searchError, setSearchError] = useState('');
   const [submitError, setSubmitError] = useState('');
 
+  const searchAbortRef = React.useRef<AbortController | null>(null);
+  const searchCacheRef = React.useRef<Map<string, Coach[]>>(new Map());
+
   const handleSearch = useCallback(async (query: string) => {
     const trimmed = query.trim();
     if (!trimmed) {
+      searchAbortRef.current?.abort();
       setSearchResults([]);
       setSearchError('');
+      setIsSearching(false);
       return;
     }
+
+    const cacheKey = trimmed.toLowerCase();
+    const cached = searchCacheRef.current.get(cacheKey);
+    if (cached) {
+      setSearchResults(cached);
+      setSearchError('');
+      setIsSearching(false);
+      return;
+    }
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
 
     setIsSearching(true);
     setSearchError('');
 
     try {
       const response = await fetch(
-        `/api/coaches/search?q=${encodeURIComponent(trimmed)}&limit=8&offset=0`
+        `/api/coaches/search?q=${encodeURIComponent(trimmed)}&limit=8&offset=0`,
+        { signal: controller.signal }
       );
       if (!response.ok) {
         throw new Error('Failed to fetch coaches');
       }
       const data = await response.json();
-      setSearchResults(
-        Array.isArray(data.coachesWithNames) ? data.coachesWithNames : []
-      );
+      if (controller.signal.aborted) return;
+      const list = Array.isArray(data.coachesWithNames)
+        ? data.coachesWithNames
+        : [];
+      if (searchCacheRef.current.size > 40) {
+        searchCacheRef.current.clear();
+      }
+      searchCacheRef.current.set(cacheKey, list);
+      setSearchResults(list);
     } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       console.error('Error fetching coaches:', err);
       setSearchError('Failed to search coaches. Please try again.');
     } finally {
-      setIsSearching(false);
+      if (!controller.signal.aborted) {
+        setIsSearching(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (selectedCoach) return;
     const timer = setTimeout(() => {
-      handleSearch(searchQuery);
-    }, 280);
+      void handleSearch(searchQuery);
+    }, 150);
     return () => clearTimeout(timer);
   }, [searchQuery, selectedCoach, handleSearch]);
+
+  useEffect(() => {
+    return () => searchAbortRef.current?.abort();
+  }, []);
 
   const selectCoach = async (coach: Coach) => {
     setSelectedCoach(coach);
