@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@clerk/nextjs';
 import { ArrowLeft, Loader2, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { SchoolLogo } from '@/components/SchoolLogo';
+import { ShareButton } from '@/components/ShareButton';
 import StarRating from '@/components/StarRating/page';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -369,27 +370,39 @@ export default function CoachDetailClient({
   return (
     <main className="flex-1 py-10 sm:py-14">
       <div className="container mx-auto max-w-4xl space-y-8">
-        {/* Breadcrumb */}
-        <nav
-          aria-label="Breadcrumb"
-          className="flex flex-wrap items-center gap-2 text-sm text-blue-200/75"
-        >
-          <Link
-            href="/pages/search"
-            prefetch={false}
-            className="inline-flex items-center gap-1 hover:text-white transition-colors"
+        {/* Breadcrumb + Share */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex flex-wrap items-center gap-2 text-sm text-blue-200/75"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Search
-          </Link>
-          <span aria-hidden="true">/</span>
-          <Link
-            href={`/pages/school/${coach.schoolId}`}
-            className="hover:text-white transition-colors"
-          >
-            {coach.schoolName}
-          </Link>
-        </nav>
+            <Link
+              href="/schools"
+              prefetch={false}
+              className="inline-flex items-center gap-1 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Schools
+            </Link>
+            <span aria-hidden="true">/</span>
+            <Link
+              href={`/pages/school/${coach.schoolId}`}
+              className="hover:text-white transition-colors"
+            >
+              {coach.schoolName}
+            </Link>
+          </nav>
+
+          <ShareButton
+            title={`${coach.coachFirstName} ${coach.coachLastName} — Coach Score`}
+            text={
+              stats.count > 0
+                ? `${coach.coachFirstName} ${coach.coachLastName} (${coach.schoolName} ${coach.sportName}) is rated ${stats.overall.toFixed(1)}/5 on Coach Score.`
+                : `Check out or anonymously rate ${coach.coachFirstName} ${coach.coachLastName} (${coach.schoolName} ${coach.sportName}) on Coach Score.`
+            }
+            path={`/pages/coach/${coach.coachId}`}
+          />
+        </div>
 
         {/* Coach Scorecard */}
         <section className="glass-panel p-6 sm:p-8">

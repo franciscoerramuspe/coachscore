@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ChevronRight, Loader2, Search, Star } from 'lucide-react';
 import { SchoolLogo } from '@/components/SchoolLogo';
+import { ShareButton } from '@/components/ShareButton';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -135,12 +136,12 @@ export default function SchoolDirectoryClient({
     <main className="flex-1 py-10 sm:py-14">
       <div className="container mx-auto max-w-5xl space-y-8">
         <Link
-          href="/pages/search?type=school"
+          href="/schools"
           prefetch={false}
           className="inline-flex items-center gap-1.5 text-sm text-blue-200/80 hover:text-white transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
-          Search
+          All Schools
         </Link>
 
         <section className="glass-panel p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
@@ -164,15 +165,23 @@ export default function SchoolDirectoryClient({
             </div>
           </div>
 
-          <Button
-            asChild
-            size="sm"
-            className="rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold self-start sm:self-auto px-4 h-10"
-          >
-            <Link href="/pages/add-coach" prefetch={false}>
-              + Add a Coach
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2.5 self-start sm:self-auto">
+            <ShareButton
+              title={`${school.name} Coaches — Coach Score`}
+              text={`Check out anonymous student-athlete coach reviews for ${school.name} on Coach Score.`}
+              path={`/pages/school/${school.schoolId}`}
+              className="h-10"
+            />
+            <Button
+              asChild
+              size="sm"
+              className="rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold px-4 h-10"
+            >
+              <Link href="/pages/add-coach" prefetch={false}>
+                + Add a Coach
+              </Link>
+            </Button>
+          </div>
         </section>
 
         <section className="space-y-4">
