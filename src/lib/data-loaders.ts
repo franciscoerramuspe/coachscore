@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
 import Review from '@/models/Review';
@@ -51,7 +52,7 @@ export interface CoachDetailData {
   ratings: PublicCoachReview[];
 }
 
-export async function loadSchoolDirectory(
+export const loadSchoolDirectory = cache(async function loadSchoolDirectory(
   schoolId: string
 ): Promise<SchoolDirectoryData | null> {
   await connect();
@@ -110,9 +111,9 @@ export async function loadSchoolDirectory(
   });
 
   return { school, coaches: coachesWithSportNames };
-}
+});
 
-export async function loadCoachDetail(
+export const loadCoachDetail = cache(async function loadCoachDetail(
   coachId: string,
   userId?: string | null
 ): Promise<CoachDetailData | null> {
@@ -207,4 +208,4 @@ export async function loadCoachDetail(
       userVote: userVotes[review.reviewId] || null,
     })),
   };
-}
+});

@@ -4,16 +4,60 @@ import PublicHeader from '@/components/Header/PublicHeader';
 import Footer from '@/components/Footer/Footer';
 import UniversitySlider from '@/components/UniversitySlider/UniversitySlider';
 import { HomeSearchBar } from '@/components/HomeSearchBar';
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+  safeJsonLd,
+  SITE_NAME,
+  SITE_URL,
+} from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Coach Score — Anonymous Reviews for College Coaches',
-  description:
-    'Discover, rate, and review college coaches anonymously to make informed decisions about your athletic future.',
+  title: {
+    absolute: DEFAULT_TITLE,
+  },
+  description: DEFAULT_DESCRIPTION,
+  alternates: {
+    canonical: '/',
+  },
 };
+
+const HOME_JSON_LD = safeJsonLd({
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: SITE_NAME,
+      description: DEFAULT_DESCRIPTION,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: {
+          '@type': 'EntryPoint',
+          urlTemplate: `${SITE_URL}/schools?q={search_term_string}`,
+        },
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      email: 'coachscorehelp@gmail.com',
+      logo: `${SITE_URL}/opengraph-image`,
+    },
+  ],
+});
 
 export default function Home() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: HOME_JSON_LD }}
+      />
       <PublicHeader />
       <div className="flex-1 flex flex-col">
         <main className="flex-1 flex flex-col justify-between min-h-[calc(100vh-8rem)] overflow-x-clip">
