@@ -1,63 +1,57 @@
-import { Poppins } from 'next/font/google'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import Link from 'next/link'
-import { FaSearch, FaStar, FaUserSecret } from 'react-icons/fa'
-import UniversitySlider from '@/components/UniversitySlider/UniversitySlider'
-import Head from 'next/head'
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
+import UniversitySlider from '@/components/UniversitySlider/UniversitySlider';
+import { HomeSearchBar } from '@/components/HomeSearchBar';
 
-const font = Poppins({
-  subsets: ["latin"],
-  weight: ["600"]
-})
+export const metadata: Metadata = {
+  title: 'Coach Score — Anonymous Reviews for College Coaches',
+  description:
+    'Discover, rate, and review college coaches anonymously to make informed decisions about your athletic future.',
+};
 
 export default function Home() {
   return (
-    <>
-      <Head>
-        <title>Coach Score - Anonymous Reviews for College Coaches</title>
-        <meta name="description" content="Coach Score provides a platform for student-athletes to anonymously discover, rate, and review college coaches, ensuring honest feedback for informed decisions." />
-      </Head>
-      <main className='min-h-screen flex flex-col overflow-hidden'>
-        <div className='flex-grow flex flex-col justify-center items-center p-4 md:p-8' style={{ minHeight: '70vh' }}>
-          <div className='max-w-4xl mx-auto text-center px-4 mb-8'>
-            <h1 className={cn(
-              'text-4xl sm:text-5xl lg:text-7xl font-bold text-yellow-400 mb-6',
-              font.className
-            )}>
-              Coach Score
-            </h1>
-            <div className="bg-indigo-800 text-white py-2 px-4 rounded-full inline-block mb-6">
-              <FaUserSecret className="inline-block mr-2" aria-hidden="true" />
-              100% Anonymous Reviews
-            </div>
-            <p className='text-lg sm:text-xl lg:text-2xl text-blue-200 mb-6'>
-              Discover, rate, and review college coaches anonymously to make informed decisions about your athletic future.
-            </p>
-            <p className='text-base sm:text-lg lg:text-xl text-blue-300 mb-8'>
-              Join our community of athletes and make your voice heard without fear!
-            </p>
-            <div className='flex flex-col sm:flex-row justify-center space-y-4 sm:space-y-0 sm:space-x-4'>
-              <Link href="/pages/search" passHref>
-                <Button variant='secondary' size='lg' className='w-full sm:w-auto bg-indigo-700 hover:bg-indigo-600 text-white transition-colors duration-300'>
-                  <FaSearch className="mr-2" aria-hidden="true" /> Search Coaches
-                </Button>
-              </Link>
-              <Link href="/pages/rate" passHref>
-                <Button variant='default' size='lg' className='w-full sm:w-auto bg-yellow-500 hover:bg-yellow-600 text-black transition-colors duration-300'>
-                  <FaStar className="mr-2" aria-hidden="true" /> Rate Anonymously
-                </Button>
-              </Link>
-            </div>
-            <p className='text-sm text-blue-300 mt-4'>
-              Your privacy is our priority. All reviews are completely anonymous.
-            </p>
+    <main className="flex-1 flex flex-col justify-between min-h-[calc(100vh-8rem)] overflow-x-clip">
+      <section className="flex-1 flex flex-col items-center justify-center container mx-auto py-12 sm:py-16">
+        <div className="max-w-2xl mx-auto text-center space-y-6">
+          <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-bold text-yellow-400 tracking-tight leading-none">
+            Coach Score
+          </h1>
+
+          <p className="text-base sm:text-lg lg:text-xl text-blue-100/90 leading-relaxed">
+            Anonymous reviews of college coaches by student-athletes.
+            Search a program or share your experience without fear.
+          </p>
+
+          <div className="pt-2">
+            <HomeSearchBar />
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-y-2 sm:gap-x-6 pt-2 text-sm">
+            <Link
+              href="/pages/rate"
+              className="inline-flex items-center gap-1.5 font-semibold text-yellow-400 hover:text-yellow-300 transition-colors"
+            >
+              Rate a coach anonymously
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <span aria-hidden="true" className="hidden sm:inline text-white/20">
+              |
+            </span>
+            <Link
+              href="/pages/add-coach"
+              className="text-blue-200/80 hover:text-white transition-colors"
+            >
+              Add a missing coach
+            </Link>
           </div>
         </div>
-        <div className="mt-auto" style={{ minHeight: '30vh' }}>
-          <UniversitySlider />
-        </div>
-      </main>
-    </>
-  )
+      </section>
+
+      <section className="w-full pb-8 pt-2">
+        <UniversitySlider />
+      </section>
+    </main>
+  );
 }

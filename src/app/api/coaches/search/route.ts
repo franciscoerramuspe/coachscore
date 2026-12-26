@@ -3,68 +3,134 @@ import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
 import School from '@/models/School';
 import Sport from '@/models/Sport';
+import Review from '@/models/Review';
+import { searchQuerySchema } from '@/lib/validation';
+import { escapeRegex, getClientIp, parsePagination } from '@/lib/security';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export async function GET(req: Request) {
+  const rl = checkRateLimit({
+    namespace: 'coaches:search',
+    identifier: getClientIp(req),
+    limit: 60,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
   try {
     await connect();
     const { searchParams } = new URL(req.url);
-    const query = searchParams.get('q');
-    const limit = parseInt(searchParams.get('limit') || '10');
-    const offset = parseInt(searchParams.get('offset') || '0');
+    const parsedQuery = searchQuerySchema.safeParse(searchParams.get('q') ?? '');
 
-    if (!query) {
+    if (!parsedQuery.success) {
       return NextResponse.json(
-        { error: 'Query parameter is required' },
+        { error: parsedQuery.error.issues[0]?.message ?? 'Query parameter is required' },
         { status: 400 }
       );
     }
 
-    console.log('Query:', query);
-    const coaches = await Coach.find({
-      $or: [
-        { coachFirstName: { $regex: query, $options: 'i' } },
-        { coachLastName: { $regex: query, $options: 'i' } },
-      ],
-    })
-      .skip(offset)
-      .limit(limit)
-      .select('coachId coachFirstName coachLastName schoolId sportId')
-      .lean();
-    console.log('Coaches found:', coaches.length);
+    const { limit, offset } = parsePagination(searchParams, {
+      defaultLimit: 10,
+      maxLimit: 50,
+    });
 
-    // Fetch school and sport names separately
-    const schoolIds = Array.from(
-      new Set(coaches.map((coach) => coach.schoolId))
-    );
-    const sportIds = Array.from(new Set(coaches.map((coach) => coach.sportId)));
+    const tokens = parsedQuery.data.split(/\s+/).filter(Boolean).slice(0, 4);
+    const escapedFull = escapeRegex(parsedQuery.data);
 
-    const [schools, sports] = await Promise.all([
-      School.find({ schoolId: { $in: schoolIds } })
-        .select('schoolId name')
-        .lean(),
-      Sport.find({ sportId: { $in: sportIds } })
-        .select('sportId name')
-        .lean(),
+    // Support both single-term and "First Last" queries safely with escaped regex
+    const filter =
+      tokens.length >= 2
+        ? {
+            $or: [
+              {
+                $and: [
+                  {
+                    coachFirstName: {
+                      $regex: escapeRegex(tokens[0]),
+                      $options: 'i',
+                    },
+                  },
+                  {
+                    coachLastName: {
+                      $regex: escapeRegex(tokens.slice(1).join(' ')),
+                      $options: 'i',
+                    },
+                  },
+                ],
+              },
+              { coachFirstName: { $regex: escapedFull, $options: 'i' } },
+              { coachLastName: { $regex: escapedFull, $options: 'i' } },
+            ],
+          }
+        : {
+            $or: [
+              { coachFirstName: { $regex: escapedFull, $options: 'i' } },
+              { coachLastName: { $regex: escapedFull, $options: 'i' } },
+            ],
+          };
+
+    const [coaches, total] = await Promise.all([
+      Coach.find(filter)
+        .skip(offset)
+        .limit(limit)
+        .select('-_id coachId coachFirstName coachLastName schoolId sportId')
+        .lean<
+          Array<{
+            coachId: string;
+            coachFirstName: string;
+            coachLastName: string;
+            schoolId: string;
+            sportId: string;
+          }>
+        >(),
+      Coach.countDocuments(filter),
     ]);
 
-    const schoolMap = new Map(
-      schools.map((school) => [school.schoolId, school.name])
-    );
-    const sportMap = new Map(
-      sports.map((sport) => [sport.sportId, sport.name])
-    );
+    const schoolIds = Array.from(new Set(coaches.map((c) => c.schoolId)));
+    const sportIds = Array.from(new Set(coaches.map((c) => c.sportId)));
+    const coachIds = coaches.map((c) => c.coachId);
 
-    const coachesWithNames = coaches.map((coach) => ({
-      ...coach,
-      schoolName: schoolMap.get(coach.schoolId) || 'Unknown',
-      sportName: sportMap.get(coach.sportId) || 'Unknown',
-    }));
+    const [schools, sports, reviewStats] = await Promise.all([
+      School.find({ schoolId: { $in: schoolIds } })
+        .select('-_id schoolId name logo')
+        .lean<Array<{ schoolId: string; name: string; logo?: string }>>(),
+      Sport.find({ sportId: { $in: sportIds } })
+        .select('-_id sportId name')
+        .lean<Array<{ sportId: string; name: string }>>(),
+      Review.aggregate<
+        { _id: string; averageRating: number; reviewCount: number }
+      >([
+        { $match: { coachId: { $in: coachIds } } },
+        {
+          $group: {
+            _id: '$coachId',
+            averageRating: { $avg: '$overallRating' },
+            reviewCount: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
 
-    const total = await Coach.countDocuments({
-      $or: [
-        { coachFirstName: { $regex: query, $options: 'i' } },
-        { coachLastName: { $regex: query, $options: 'i' } },
-      ],
+    const schoolMap = new Map(schools.map((s) => [s.schoolId, s]));
+    const sportMap = new Map(sports.map((s) => [s.sportId, s.name]));
+    const statsMap = new Map(reviewStats.map((r) => [r._id, r]));
+
+    const coachesWithNames = coaches.map((coach) => {
+      const school = schoolMap.get(coach.schoolId);
+      const stats = statsMap.get(coach.coachId);
+      return {
+        ...coach,
+        schoolName: school?.name || 'Unknown School',
+        schoolLogo: school?.logo,
+        sportName: sportMap.get(coach.sportId) || 'Unknown Sport',
+        averageRating: stats ? Math.round(stats.averageRating * 10) / 10 : 0,
+        reviewCount: stats?.reviewCount ?? 0,
+      };
     });
 
     return NextResponse.json({ coachesWithNames, total });

@@ -1,28 +1,31 @@
-import { FaStar, FaStarHalfAlt, FaRegStar } from 'react-icons/fa';
+import React from 'react';
+import StarRating from '@/components/StarRating/page';
 
 interface AverageRatingDisplayProps {
   rating: number;
+  reviewCount?: number;
 }
 
-const AverageRatingDisplay: React.FC<AverageRatingDisplayProps> = ({ rating }) => {
-  const fullStars = Math.floor(rating);
-  const hasHalfStar = rating % 1 >= 0.5;
-
+const AverageRatingDisplay: React.FC<AverageRatingDisplayProps> = ({
+  rating,
+  reviewCount,
+}) => {
   return (
-    <div className="flex flex-col items-end">
-      <span className="text-sm text-gray-400 mb-1">Average Rating</span>
-      <div className="flex items-center">
-        {[...Array(5)].map((_, index) => {
-          if (index < fullStars) {
-            return <FaStar key={index} className="text-yellow-400" />;
-          } else if (index === fullStars && hasHalfStar) {
-            return <FaStarHalfAlt key={index} className="text-yellow-400" />;
-          } else {
-            return <FaRegStar key={index} className="text-yellow-400" />;
-          }
-        })}
-        <span className="ml-2 text-yellow-400 font-bold">{rating.toFixed(1)}</span>
+    <div className="flex flex-col items-end gap-1">
+      <span className="text-xs font-semibold uppercase tracking-wider text-blue-300">
+        Average Rating
+      </span>
+      <div className="flex items-center gap-2">
+        <StarRating rating={rating} readOnly size="sm" />
+        <span className="text-lg font-bold text-yellow-400 tabular-nums">
+          {rating > 0 ? rating.toFixed(1) : '—'}
+        </span>
       </div>
+      {typeof reviewCount === 'number' && (
+        <span className="text-xs text-blue-200/80 tabular-nums">
+          {reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}
+        </span>
+      )}
     </div>
   );
 };

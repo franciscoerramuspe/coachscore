@@ -1,6 +1,6 @@
-'use client'
+'use client';
 
-import React, { useRef, useEffect } from 'react';
+import React from 'react';
 import Image from 'next/image';
 import styles from './UniversitySlider.module.css';
 
@@ -25,55 +25,31 @@ const universities = [
 ];
 
 const UniversitySlider: React.FC = () => {
-    const sliderRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        const updateOpacity = () => {
-            if (sliderRef.current) {
-                const slides = sliderRef.current.getElementsByClassName(styles.slide);
-                const containerWidth = sliderRef.current.offsetWidth;
-                const centerX = containerWidth / 2;
-
-                Array.from(slides).forEach((slide) => {
-                    const rect = slide.getBoundingClientRect();
-                    const slideCenter = rect.left + rect.width / 2;
-                    const distance = Math.abs(centerX - slideCenter);
-                    const maxDistance = containerWidth / 2;
-                    const opacity = 1 - Math.min(distance / maxDistance, 0.3);
-                    (slide.firstChild as HTMLElement).style.opacity = opacity.toString();
-                });
-            }
-        };
-
-        updateOpacity();
-        window.addEventListener('resize', updateOpacity);
-        const intervalId = setInterval(updateOpacity, 16);
-
-        return () => {
-            window.removeEventListener('resize', updateOpacity);
-            clearInterval(intervalId);
-        };
-    }, []);
-
-    return (
-        <div className={`${styles.sliderContainer} h-full flex items-center overflow-hidden`} ref={sliderRef}>
-            <div className={`${styles.slider} w-full flex`}>
-                {[...universities, ...universities].map((uni, index) => (
-                    <div key={index} className={`${styles.slide} flex-shrink-0 flex items-center justify-center`}>
-                        <Image 
-                            src={uni.logo} 
-                            alt={uni.name} 
-                            width={80}
-                            height={80}
-                            priority={index < 5}
-                            loading={index < 5 ? "eager" : "lazy"}
-                            className="object-contain"
-                        />
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
+  return (
+    <div
+      className={styles.sliderContainer}
+      aria-label="Featured college athletic programs"
+    >
+      <div className={styles.slider}>
+        {[...universities, ...universities].map((uni, index) => (
+          <div
+            key={`${uni.name}-${index}`}
+            className={`${styles.slide} group`}
+            title={uni.name}
+          >
+            <Image
+              src={uni.logo}
+              alt={`${uni.name} athletics logo`}
+              width={88}
+              height={88}
+              loading="eager"
+              className={`${styles.logoImg} object-contain transition-transform duration-300 group-hover:scale-110`}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 export default UniversitySlider;

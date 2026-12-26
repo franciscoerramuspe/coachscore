@@ -1,17 +1,38 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
+import { v4 as uuidv4 } from 'uuid';
 import { connect } from '@/lib/db';
 import Review from '@/models/Review';
 import Coach from '@/models/Coach';
-import { v4 as uuidv4 } from 'uuid';
+import { createReviewSchema, idParamSchema } from '@/lib/validation';
+import { parseJsonBody } from '@/lib/security';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const coachId = searchParams.get('coachId');
-  const userId = searchParams.get('userId');
+  const { userId } = auth();
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
 
-  if (!coachId || !userId) {
+  const rl = checkRateLimit({
+    namespace: 'reviews:check',
+    identifier: userId,
+    limit: 60,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
+  const { searchParams } = new URL(req.url);
+  const parsedCoachId = idParamSchema.safeParse(searchParams.get('coachId'));
+
+  if (!parsedCoachId.success) {
     return NextResponse.json(
-      { error: 'Missing coachId or userId' },
+      { error: 'Valid coachId is required' },
       { status: 400 }
     );
   }
@@ -19,50 +40,91 @@ export async function GET(req: Request) {
   try {
     await connect();
 
+    // Always scope check strictly to the authenticated user
     const existingReview = await Review.findOne({
-      coachId,
+      coachId: parsedCoachId.data,
       reviewerId: userId,
-    });
+    })
+      .select('reviewId')
+      .lean();
 
-    return NextResponse.json({ hasReviewed: !!existingReview });
+    return NextResponse.json({ hasReviewed: Boolean(existingReview) });
   } catch (error) {
     console.error('Error checking review:', error);
     return NextResponse.json(
-      { error: 'Error checking review' },
+      { error: 'Internal Server Error' },
       { status: 500 }
     );
   }
 }
 
 export async function POST(req: Request) {
+  const { userId } = auth();
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rl = checkRateLimit({
+    namespace: 'reviews:create',
+    identifier: userId,
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
+  const bodyResult = await parseJsonBody(req);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+
+  const parsed = createReviewSchema.safeParse(bodyResult.data);
+  if (!parsed.success) {
+    const firstMessage =
+      parsed.error.issues[0]?.message ?? 'Invalid review submission';
+    return NextResponse.json({ error: firstMessage }, { status: 400 });
+  }
+
+  const {
+    coachId,
+    sportKnowledgeRating,
+    managementSkillsRating,
+    likabilityRating,
+    comment,
+  } = parsed.data;
+
   try {
     await connect();
-    const {
-      coachId,
-      sportKnowledgeRating,
-      managementSkillsRating,
-      likabilityRating,
-      comment,
-      reviewerId,
-    } = await req.json();
 
-    const coach = await Coach.findOne({ coachId });
+    const coach = await Coach.findOne({ coachId })
+      .select('coachId schoolId')
+      .lean<{ coachId: string; schoolId: string } | null>();
+
     if (!coach) {
       return NextResponse.json({ error: 'Coach not found' }, { status: 404 });
     }
 
-    // Check if the user has already reviewed this coach
-    const existingReview = await Review.findOne({ coachId, reviewerId });
+    const existingReview = await Review.findOne({
+      coachId: coach.coachId,
+      reviewerId: userId,
+    })
+      .select('reviewId')
+      .lean();
+
     if (existingReview) {
       return NextResponse.json(
         { error: 'You have already reviewed this coach' },
-        { status: 400 }
+        { status: 409 }
       );
     }
 
-    // Calculate overall rating
     const overallRating =
-      (sportKnowledgeRating + managementSkillsRating + likabilityRating) / 3;
+      Math.round(
+        ((sportKnowledgeRating + managementSkillsRating + likabilityRating) /
+          3) *
+          100
+      ) / 100;
 
     const newReview = new Review({
       reviewId: uuidv4(),
@@ -73,25 +135,39 @@ export async function POST(req: Request) {
       likabilityRating,
       overallRating,
       comment,
-      reviewerId,
+      reviewerId: userId,
     });
 
     await newReview.save();
 
-    // Update the coach's ratings array
-    await Coach.findOneAndUpdate(
+    await Coach.updateOne(
       { coachId: coach.coachId },
       { $push: { ratings: newReview._id } }
     );
 
-    return NextResponse.json({ reviewId: newReview.reviewId }, { status: 201 });
-  } catch (error) {
-    console.error('Error adding review:', error);
     return NextResponse.json(
       {
-        error: 'Internal Server Error',
-        details: error instanceof Error ? error.message : String(error),
+        reviewId: newReview.reviewId,
+        overallRating: newReview.overallRating,
       },
+      { status: 201 }
+    );
+  } catch (error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: number }).code === 11000
+    ) {
+      return NextResponse.json(
+        { error: 'You have already reviewed this coach' },
+        { status: 409 }
+      );
+    }
+
+    console.error('Error adding review:', error);
+    return NextResponse.json(
+      { error: 'Internal Server Error' },
       { status: 500 }
     );
   }
