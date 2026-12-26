@@ -2,7 +2,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { cn } from '@/lib/utils';
 
 interface SchoolLogoProps {
   src?: string | null;
@@ -85,17 +84,13 @@ export function SchoolLogo({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const styles = SIZE_STYLES[size];
   const hasError = !safeSrc || failedSrc === safeSrc;
+  const extra = className ? ` ${className}` : '';
 
   if (hasError) {
     return (
       <div
         aria-hidden="true"
-        className={cn(
-          'shrink-0 flex items-center justify-center bg-[#131f4c] border border-yellow-400/30 font-display font-bold text-yellow-400 select-none',
-          styles.box,
-          styles.text,
-          className
-        )}
+        className={`shrink-0 flex items-center justify-center bg-[#131f4c] border border-yellow-400/30 font-display font-bold text-yellow-400 select-none ${styles.box} ${styles.text}${extra}`}
       >
         {getSchoolInitials(schoolName)}
       </div>
@@ -104,11 +99,7 @@ export function SchoolLogo({
 
   return (
     <div
-      className={cn(
-        'shrink-0 flex items-center justify-center bg-white overflow-hidden',
-        styles.box,
-        className
-      )}
+      className={`shrink-0 flex items-center justify-center bg-white overflow-hidden ${styles.box}${extra}`}
     >
       <img
         src={safeSrc}
@@ -119,7 +110,7 @@ export function SchoolLogo({
         decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailedSrc(safeSrc)}
-        className={cn('object-contain', styles.img)}
+        className={`object-contain ${styles.img}`}
       />
     </div>
   );

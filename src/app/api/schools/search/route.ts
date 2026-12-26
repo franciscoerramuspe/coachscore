@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connect } from '@/lib/db';
 import School from '@/models/School';
-import { getAllSchools } from '@/lib/catalog-cache';
+import { getAllSchools, SCHOOL_CATALOG_LIMIT } from '@/lib/catalog-cache';
 import { searchQuerySchema } from '@/lib/validation';
 import { escapeRegex, getClientIp, parsePagination } from '@/lib/security';
 import {
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const rl = checkRateLimit({
     namespace: 'schools:search',
     identifier: getClientIp(req),
-    limit: 60,
+    limit: 120,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
@@ -43,12 +43,29 @@ export async function GET(req: Request) {
   try {
     const allSchools = await getAllSchools();
 
-    // Fast O(N) in-memory filter when full catalog fits in cache (< 1000 schools)
-    if (allSchools.length < 1000) {
+    // Fast O(N) in-memory filter + relevance ranking when full catalog fits in cache
+    if (allSchools.length < SCHOOL_CATALOG_LIMIT) {
       const needle = parsedQuery.data.toLowerCase();
-      const matched = allSchools.filter((s) =>
-        s.name.toLowerCase().includes(needle)
-      );
+      const prefixMatches: typeof allSchools = [];
+      const wordMatches: typeof allSchools = [];
+      const substringMatches: typeof allSchools = [];
+
+      for (const s of allSchools) {
+        const lower = s.name.toLowerCase();
+        if (lower.startsWith(needle)) {
+          prefixMatches.push(s);
+        } else if (
+          lower.includes(` ${needle}`) ||
+          lower.includes(`-${needle}`) ||
+          lower.includes(`(${needle}`)
+        ) {
+          wordMatches.push(s);
+        } else if (lower.includes(needle)) {
+          substringMatches.push(s);
+        }
+      }
+
+      const matched = [...prefixMatches, ...wordMatches, ...substringMatches];
       return NextResponse.json(
         {
           schools: matched.slice(offset, offset + limit),

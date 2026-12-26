@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const rl = checkRateLimit({
     namespace: 'coaches:search',
     identifier: getClientIp(req),
-    limit: 60,
+    limit: 120,
     windowMs: 60_000,
   });
   if (!rl.allowed) {
