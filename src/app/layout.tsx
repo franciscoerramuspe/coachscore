@@ -1,24 +1,32 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
-import { ClerkProvider } from "@clerk/nextjs";
-import Header from "../components/Header/page";
-import { connect } from '@/lib/db';
-import { Toaster } from "@/components/ui/toaster";
+import type { Metadata } from 'next';
+import { Inter, Poppins } from 'next/font/google';
+import { ClerkProvider } from '@clerk/nextjs';
+import Header from '@/components/Header/page';
+import Footer from '@/components/Footer/Footer';
+import { Toaster } from '@/components/ui/toaster';
+import './globals.css';
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-sans',
+  display: 'swap',
+});
+
+const poppins = Poppins({
+  subsets: ['latin'],
+  weight: ['500', '600', '700', '800'],
+  variable: '--font-display',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
-  title: "Coach Score",
-  description: "Rate and review college coaches",
+  title: {
+    default: 'Coach Score — Anonymous Reviews for College Coaches',
+    template: '%s | Coach Score',
+  },
+  description:
+    'Discover, rate, and review college coaches 100% anonymously. Empowering student-athletes with honest feedback on sport knowledge, management, and culture.',
 };
-
-// Initiate database connection at module level
-connect().then(() => {
-  console.log('Connected to MongoDB');
-}).catch((error) => {
-  console.error('MongoDB connection error:', error);
-});
 
 export default function RootLayout({
   children,
@@ -27,10 +35,11 @@ export default function RootLayout({
 }>) {
   return (
     <ClerkProvider>
-      <html lang="en">
-      <body className={`${inter.className} bg-gradient-to-br from-indigo-950 via-blue-950 to-blue-900 min-h-screen`}>
+      <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
+        <body className="min-h-screen flex flex-col text-white antialiased">
           <Header />
-          {children}
+          <div className="flex-1 flex flex-col">{children}</div>
+          <Footer />
           <Toaster />
         </body>
       </html>

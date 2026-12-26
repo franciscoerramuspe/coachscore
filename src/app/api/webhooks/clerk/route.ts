@@ -1,121 +1,152 @@
 import { Webhook } from 'svix';
 import { headers } from 'next/headers';
 import { WebhookEvent } from '@clerk/nextjs/server';
-import { createUser, updateUser } from '@/lib/actions/user.action';
 import { NextResponse } from 'next/server';
+import {
+  deleteUserByClerkId,
+  updateUserFromClerk,
+  upsertUserFromClerk,
+} from '@/lib/services/user.service';
+
+const MAX_WEBHOOK_BODY_BYTES = 256 * 1024; // 256 KB
+
+function extractPrimaryEmail(
+  emailAddresses: Array<{ id: string; email_address: string }> | undefined,
+  primaryEmailAddressId: string | null | undefined
+): string | null {
+  if (!Array.isArray(emailAddresses) || emailAddresses.length === 0) {
+    return null;
+  }
+  const primary = primaryEmailAddressId
+    ? emailAddresses.find((e) => e.id === primaryEmailAddressId)
+    : undefined;
+  return primary?.email_address ?? emailAddresses[0]?.email_address ?? null;
+}
 
 export async function POST(req: Request) {
-  const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
+  const webhookSecret = process.env.WEBHOOK_SECRET;
 
-  if (!WEBHOOK_SECRET) {
-    throw new Error(
-      'Please add WEBHOOK_SECRET from Clerk Dashboard to .env or .env.local'
+  if (!webhookSecret) {
+    console.error('Clerk webhook secret is not configured');
+    return NextResponse.json(
+      { error: 'Webhook configuration error' },
+      { status: 500 }
     );
   }
 
   const headerPayload = headers();
-  const svix_id = headerPayload.get('svix-id');
-  const svix_timestamp = headerPayload.get('svix-timestamp');
-  const svix_signature = headerPayload.get('svix-signature');
+  const svixId = headerPayload.get('svix-id');
+  const svixTimestamp = headerPayload.get('svix-timestamp');
+  const svixSignature = headerPayload.get('svix-signature');
 
-  if (!svix_id || !svix_timestamp || !svix_signature) {
-    return new Response('Error occurred -- no svix headers', { status: 400 });
+  if (!svixId || !svixTimestamp || !svixSignature) {
+    return NextResponse.json(
+      { error: 'Missing required Svix signature headers' },
+      { status: 400 }
+    );
   }
 
-  const payload = await req.json();
-  const body = JSON.stringify(payload);
-  const wh = new Webhook(WEBHOOK_SECRET);
+  // Verify against the exact raw payload bytes to prevent canonicalization issues
+  const rawBody = await req.text();
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_WEBHOOK_BODY_BYTES) {
+    return NextResponse.json(
+      { error: 'Webhook payload too large' },
+      { status: 413 }
+    );
+  }
+
+  const wh = new Webhook(webhookSecret);
   let evt: WebhookEvent;
 
   try {
-    evt = wh.verify(body, {
-      'svix-id': svix_id,
-      'svix-timestamp': svix_timestamp,
-      'svix-signature': svix_signature,
+    evt = wh.verify(rawBody, {
+      'svix-id': svixId,
+      'svix-timestamp': svixTimestamp,
+      'svix-signature': svixSignature,
     }) as WebhookEvent;
   } catch (err) {
-    console.error('Error verifying webhook:', err);
-    return new Response('Error occurred', { status: 400 });
+    console.error('Failed to verify Clerk webhook signature:', err);
+    return NextResponse.json(
+      { error: 'Invalid webhook signature' },
+      { status: 400 }
+    );
   }
 
-  // ... (código anterior sin cambios)
+  try {
+    if (evt.type === 'user.created') {
+      const {
+        id,
+        email_addresses,
+        primary_email_address_id,
+        image_url,
+        first_name,
+        last_name,
+      } = evt.data;
+      const email = extractPrimaryEmail(
+        email_addresses,
+        primary_email_address_id
+      );
 
-  if (evt.type === 'user.created') {
-    const { id, email_addresses, image_url, first_name, last_name } = evt.data;
-
-    const user = {
-      clerkId: id,
-      email: email_addresses[0].email_address,
-      photoUrl: image_url || undefined,
-      firstName: first_name || undefined,
-      lastName: last_name || undefined,
-    };
-
-    try {
-      console.log('Intentando crear usuario en el webhook:', user);
-      const result = await createUser(user);
-      console.log('Resultado de createUser:', result);
-
-      if (result.error) {
-        console.error('Error creating user:', result.error);
+      if (!email) {
         return NextResponse.json(
-          { error: 'Failed to create user', details: result.error },
-          { status: 500 }
+          { error: 'User payload missing email address' },
+          { status: 400 }
         );
       }
 
-      console.log('Usuario creado exitosamente en el webhook:', result.user);
-      return NextResponse.json({
-        message: 'User created',
-        user: result.user,
+      await upsertUserFromClerk({
+        clerkId: id,
+        email,
+        photoUrl: image_url || undefined,
+        firstName: first_name || undefined,
+        lastName: last_name || undefined,
       });
-    } catch (error) {
-      console.error('Error in webhook:', error);
-      return NextResponse.json(
-        { error: 'Internal server error', details: error },
-        { status: 500 }
-      );
+
+      return NextResponse.json({ received: true }, { status: 200 });
     }
-  } else if (evt.type === 'user.updated') {
-    const { id, email_addresses, image_url, first_name, last_name } = evt.data;
 
-    const userData = {
-      email: email_addresses[0].email_address,
-      photoUrl: image_url || undefined,
-      firstName: first_name || undefined,
-      lastName: last_name || undefined,
-    };
+    if (evt.type === 'user.updated') {
+      const {
+        id,
+        email_addresses,
+        primary_email_address_id,
+        image_url,
+        first_name,
+        last_name,
+      } = evt.data;
+      const email = extractPrimaryEmail(
+        email_addresses,
+        primary_email_address_id
+      );
 
-    try {
-      console.log('Intentando actualizar usuario en el webhook:', id, userData);
-      const result = await updateUser(id, userData);
-      console.log('Resultado de updateUser:', result);
-
-      if (result.error) {
-        console.error('Error updating user:', result.error);
+      if (!email) {
         return NextResponse.json(
-          { error: 'Failed to update user', details: result.error },
-          { status: 500 }
+          { error: 'User payload missing email address' },
+          { status: 400 }
         );
       }
 
-      console.log(
-        'Usuario actualizado exitosamente en el webhook:',
-        result.user
-      );
-      return NextResponse.json({
-        message: 'User updated',
-        user: result.user,
+      await updateUserFromClerk(id, {
+        email,
+        photoUrl: image_url || undefined,
+        firstName: first_name || undefined,
+        lastName: last_name || undefined,
       });
-    } catch (error) {
-      console.error('Error in webhook:', error);
-      return NextResponse.json(
-        { error: 'Internal server error', details: error },
-        { status: 500 }
-      );
-    }
-  }
 
-  console.log('Webhook processed successfully');
-  return new Response('', { status: 200 });
+      return NextResponse.json({ received: true }, { status: 200 });
+    }
+
+    if (evt.type === 'user.deleted' && evt.data.id) {
+      await deleteUserByClerkId(evt.data.id);
+      return NextResponse.json({ received: true }, { status: 200 });
+    }
+
+    return NextResponse.json({ received: true }, { status: 200 });
+  } catch (error) {
+    console.error('Error processing Clerk webhook event:', evt.type, error);
+    return NextResponse.json(
+      { error: 'Internal Server Error' },
+      { status: 500 }
+    );
+  }
 }

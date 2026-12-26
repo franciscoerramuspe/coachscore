@@ -1,12 +1,98 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@clerk/nextjs/server';
+import { v4 as uuidv4 } from 'uuid';
 import { connect } from '@/lib/db';
 import Coach from '@/models/Coach';
-import { v4 as uuidv4 } from 'uuid';
+import School from '@/models/School';
+import Sport from '@/models/Sport';
+import { createCoachSchema } from '@/lib/validation';
+import { escapeRegex, parseJsonBody } from '@/lib/security';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
+  const { userId } = auth();
+  if (!userId) {
+    return NextResponse.json(
+      { error: 'You must be signed in to add a coach' },
+      { status: 401 }
+    );
+  }
+
+  const rl = checkRateLimit({
+    namespace: 'coaches:create',
+    identifier: userId,
+    limit: 10,
+    windowMs: 10 * 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
+  const bodyResult = await parseJsonBody(req);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+
+  const parsed = createCoachSchema.safeParse(bodyResult.data);
+  if (!parsed.success) {
+    const firstMessage =
+      parsed.error.issues[0]?.message ?? 'Invalid coach details';
+    return NextResponse.json({ error: firstMessage }, { status: 400 });
+  }
+
+  const { coachFirstName, coachLastName, school, sport } = parsed.data;
+
   try {
     await connect();
-    const { coachFirstName, coachLastName, school, sport } = await req.json();
+
+    // Verify referenced school and sport exist
+    const [schoolDoc, sportDoc] = await Promise.all([
+      School.findOne({ schoolId: school }).select('schoolId').lean(),
+      Sport.findOne({ sportId: sport }).select('sportId').lean(),
+    ]);
+
+    if (!schoolDoc) {
+      return NextResponse.json(
+        { error: 'Selected school does not exist' },
+        { status: 400 }
+      );
+    }
+
+    if (!sportDoc) {
+      return NextResponse.json(
+        { error: 'Selected sport does not exist' },
+        { status: 400 }
+      );
+    }
+
+    // Prevent duplicate coach entry for the same school and sport
+    const existingCoach = await Coach.findOne({
+      schoolId: school,
+      sportId: sport,
+      coachFirstName: {
+        $regex: `^${escapeRegex(coachFirstName)}$`,
+        $options: 'i',
+      },
+      coachLastName: {
+        $regex: `^${escapeRegex(coachLastName)}$`,
+        $options: 'i',
+      },
+    })
+      .select('coachId')
+      .lean<{ coachId: string } | null>();
+
+    if (existingCoach) {
+      return NextResponse.json(
+        {
+          error: 'This coach is already listed for the selected school and sport',
+          coachId: existingCoach.coachId,
+        },
+        { status: 409 }
+      );
+    }
 
     const newCoach = new Coach({
       coachId: uuidv4(),

@@ -1,32 +1,90 @@
 .sliderContainer {
-    overflow: hidden;
-    position: relative;
+  overflow: hidden;
+  position: relative;
+  width: 100%;
+  padding: 1rem 0;
+  /* Smooth center-bright, edge-faded mask without JS layout thrashing */
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(0, 0, 0, 0.55) 12%,
+    black 30%,
+    black 70%,
+    rgba(0, 0, 0, 0.55) 88%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(0, 0, 0, 0.55) 12%,
+    black 30%,
+    black 70%,
+    rgba(0, 0, 0, 0.55) 88%,
+    transparent 100%
+  );
 }
 
 .slider {
-    display: flex;
-    animation: slide 20s linear infinite;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  animation: slide 36s linear infinite;
+  will-change: transform;
+}
+
+.sliderContainer:hover .slider {
+  animation-play-state: paused;
 }
 
 .slide {
-    flex: 0 0 auto;
-    width: 120px;
-    padding: 0 10px;
+  flex: 0 0 auto;
+  width: 128px;
+  height: 84px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.slide img {
-    opacity: 1;
-    transition: opacity 0.3s ease;
-    max-height: 80px;
-    width: auto;
-    filter: brightness(1.2) contrast(1.1);
+.logoImg {
+  max-height: 72px;
+  max-width: 92px;
+  width: auto;
+  height: auto;
+  filter: brightness(1.16) contrast(1.08)
+    drop-shadow(0 6px 14px rgba(10, 14, 42, 0.45));
+  transition: transform 0.25s ease, filter 0.25s ease;
+}
+
+.slide:hover .logoImg {
+  filter: brightness(1.24) contrast(1.1)
+    drop-shadow(0 8px 18px rgba(250, 204, 21, 0.2));
 }
 
 @keyframes slide {
-    0% {
-        transform: translateX(0);
-    }
-    100% {
-        transform: translateX(-50%);
-    }
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 640px) {
+  .slide {
+    width: 104px;
+    height: 68px;
+    padding: 0 12px;
+  }
+
+  .logoImg {
+    max-height: 56px;
+    max-width: 78px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slider {
+    animation: none;
+  }
 }

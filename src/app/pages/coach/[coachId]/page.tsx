@@ -1,13 +1,22 @@
-'use client'
+'use client';
 
-import { useEffect, useState, useCallback } from 'react'
-import StarRating from '@/components/StarRating/page'
-import { useAuth } from '@clerk/nextjs'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { CheckCircledIcon } from '@radix-ui/react-icons'
-import { Loader2, ThumbsUp, ThumbsDown, Trophy, Book, Users } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
+import { useAuth } from '@clerk/nextjs';
+import { ArrowLeft, Loader2, ThumbsDown, ThumbsUp } from 'lucide-react';
+import StarRating from '@/components/StarRating/page';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useToast } from '@/components/hooks/use-toast';
+import { cn } from '@/lib/utils';
 
 interface Review {
   reviewId: string;
@@ -28,117 +37,145 @@ interface Coach {
   coachLastName: string;
   schoolId: string;
   schoolName: string;
+  schoolLogo?: string;
   sportId: string;
   sportName: string;
+  hasReviewed?: boolean;
   ratings: Review[];
 }
 
-interface UserVotes {
-  [reviewId: string]: 'like' | 'dislike' | null;
+type SortOption = 'recent' | 'helpful' | 'highest' | 'lowest';
+
+const MAX_COMMENT_LENGTH = 1200;
+
+function formatDate(dateString: string) {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 export default function CoachPage({ params }: { params: { coachId: string } }) {
+  const { userId, isLoaded } = useAuth();
+  const { toast } = useToast();
+
   const [coach, setCoach] = useState<Coach | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const [sportKnowledgeRating, setSportKnowledgeRating] = useState(1);
-  const [managementSkillsRating, setManagementSkillsRating] = useState(1);
-  const [likabilityRating, setLikabilityRating] = useState(1);
+  const [sortBy, setSortBy] = useState<SortOption>('recent');
+
+  const [sportKnowledgeRating, setSportKnowledgeRating] = useState(4);
+  const [managementSkillsRating, setManagementSkillsRating] = useState(4);
+  const [likabilityRating, setLikabilityRating] = useState(4);
   const [comment, setComment] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const { userId } = useAuth();
-  const [showAlert, setShowAlert] = useState(false);
-  const [userVotes, setUserVotes] = useState<UserVotes>({});
+  const [votingReviewId, setVotingReviewId] = useState<string | null>(null);
 
   const fetchCoachDetails = useCallback(async () => {
     try {
-      let url = `/api/coaches/${params.coachId}`;
-      if (userId) {
-        url += `?userId=${userId}`;
+      const response = await fetch(
+        `/api/coaches/${encodeURIComponent(params.coachId)}`
+      );
+      if (response.status === 404) {
+        setCoach(null);
+        return;
       }
-      const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        throw new Error(`Failed to fetch coach details (${response.status})`);
       }
-      const data = await response.json();
-
-      // Fetch school and sport names
-      const [schoolResponse, sportResponse] = await Promise.all([
-        fetch(`/api/schools/${data.schoolId}`),
-        fetch(`/api/sports/${data.sportId}`),
-      ]);
-
-      if (!schoolResponse.ok || !sportResponse.ok) {
-        throw new Error('Failed to fetch school or sport details');
-      }
-
-      const [schoolData, sportData] = await Promise.all([
-        schoolResponse.json(),
-        sportResponse.json(),
-      ]);
-
-      // Combine all data
-      const coachData: Coach = {
+      const data: Coach = await response.json();
+      setCoach({
         ...data,
-        schoolName: schoolData.name,
-        sportName: sportData.name,
-        ratings: data.ratings
-          .map((review: Review) => ({
-            ...review,
-          }))
-          .sort(
-            (a: Review, b: Review) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          ),
-      };
-      setCoach(coachData);
-
-      // Update userVotes
-      const votes: UserVotes = {};
-      coachData.ratings.forEach((review) => {
-        if (review.userVote) {
-          votes[review.reviewId] = review.userVote;
-        }
+        ratings: Array.isArray(data.ratings) ? data.ratings : [],
       });
-      setUserVotes(votes);
     } catch (err) {
       console.error('Error fetching coach details:', err);
-      setError('An error occurred while fetching coach details');
+      setError('Unable to load coach details right now.');
     } finally {
       setIsLoading(false);
     }
-  }, [params.coachId, userId]);
+  }, [params.coachId]);
 
   useEffect(() => {
     fetchCoachDetails();
-  }, [fetchCoachDetails]);
+  }, [fetchCoachDetails, userId]);
 
-  const MAX_COMMENT_LENGTH = 1200;
+  const stats = useMemo(() => {
+    const reviews = coach?.ratings ?? [];
+    const count = reviews.length;
+    if (count === 0) {
+      return {
+        count: 0,
+        overall: 0,
+        sportKnowledge: 0,
+        managementSkills: 0,
+        likability: 0,
+      };
+    }
+
+    const totals = reviews.reduce(
+      (acc, r) => ({
+        overall: acc.overall + r.overallRating,
+        sportKnowledge: acc.sportKnowledge + r.sportKnowledgeRating,
+        managementSkills: acc.managementSkills + r.managementSkillsRating,
+        likability: acc.likability + r.likabilityRating,
+      }),
+      { overall: 0, sportKnowledge: 0, managementSkills: 0, likability: 0 }
+    );
+
+    return {
+      count,
+      overall: totals.overall / count,
+      sportKnowledge: totals.sportKnowledge / count,
+      managementSkills: totals.managementSkills / count,
+      likability: totals.likability / count,
+    };
+  }, [coach]);
+
+  const sortedReviews = useMemo(() => {
+    const list = [...(coach?.ratings ?? [])];
+    switch (sortBy) {
+      case 'helpful':
+        return list.sort(
+          (a, b) => b.likes - b.dislikes - (a.likes - a.dislikes)
+        );
+      case 'highest':
+        return list.sort((a, b) => b.overallRating - a.overallRating);
+      case 'lowest':
+        return list.sort((a, b) => a.overallRating - b.overallRating);
+      case 'recent':
+      default:
+        return list.sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+    }
+  }, [coach, sortBy]);
+
+  const previewOverall =
+    (sportKnowledgeRating + managementSkillsRating + likabilityRating) / 3;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError('');
 
     if (!userId) {
-      setSubmitError('You have to be logged in to submit a review');
+      setSubmitError('Please sign in to submit a review.');
       return;
     }
-    if (
-      sportKnowledgeRating < 1 ||
-      managementSkillsRating < 1 ||
-      likabilityRating < 1
-    ) {
-      setSubmitError('Please provide a rating of at least 1 star for all categories');
+
+    const trimmedComment = comment.trim();
+    if (!trimmedComment) {
+      setSubmitError('Please write a comment for your review.');
       return;
     }
-    if (!comment.trim()) {
-      setSubmitError('Please provide a comment for your review');
-      return;
-    }
-    if (comment.length > MAX_COMMENT_LENGTH) {
+    if (trimmedComment.length > MAX_COMMENT_LENGTH) {
       setSubmitError(
-        `Your review is too long. Please limit it to ${MAX_COMMENT_LENGTH} characters.`
+        `Your review must be ${MAX_COMMENT_LENGTH} characters or fewer.`
       );
       return;
     }
@@ -146,342 +183,506 @@ export default function CoachPage({ params }: { params: { coachId: string } }) {
     setIsSubmitting(true);
 
     try {
-      const checkResponse = await fetch(
-        `/api/reviews?coachId=${params.coachId}&userId=${userId}`
-      );
-      const checkData = await checkResponse.json();
-
-      if (checkData.hasReviewed) {
-        setSubmitError('You have already submitted a review for this coach');
-        setIsSubmitting(false);
-        return;
-      }
-
       const response = await fetch('/api/reviews', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           coachId: params.coachId,
           sportKnowledgeRating,
           managementSkillsRating,
           likabilityRating,
-          comment,
-          reviewerId: userId,
+          comment: trimmedComment,
         }),
       });
 
+      const data = await response.json().catch(() => ({}));
+
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Error submitting review');
+        throw new Error(data.error || 'Unable to submit review');
       }
 
-      // Reset form fields
-      setSportKnowledgeRating(1);
-      setManagementSkillsRating(1);
-      setLikabilityRating(1);
+      setSportKnowledgeRating(4);
+      setManagementSkillsRating(4);
+      setLikabilityRating(4);
       setComment('');
-      setShowAlert(true);
+
+      toast({
+        title: 'Review submitted',
+        description: 'Your anonymous review has been posted.',
+      });
+
       await fetchCoachDetails();
     } catch (err) {
-      console.error('Error submitting review:', err);
       setSubmitError(
         err instanceof Error
           ? err.message
-          : 'An error occurred while submitting the review'
+          : 'An error occurred while submitting your review.'
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  useEffect(() => {
-    if (showAlert) {
-      const timer = setTimeout(() => {
-        setShowAlert(false);
-      }, 5000);
-
-      return () => clearTimeout(timer);
-    }
-  }, [showAlert]);
-
   const handleVote = async (reviewId: string, action: 'like' | 'dislike') => {
-    try {
-      if (!userId) {
-        setSubmitError('You need to be logged in to vote.');
-        return;
-      }
-
-      const response = await fetch(`/api/reviews/${reviewId}/vote`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ action, userId }),
+    if (!userId) {
+      toast({
+        title: 'Sign in required',
+        description: 'Please sign in to vote on reviews.',
+        variant: 'destructive',
       });
+      return;
+    }
+
+    setVotingReviewId(reviewId);
+
+    try {
+      const response = await fetch(
+        `/api/reviews/${encodeURIComponent(reviewId)}/vote`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to update vote');
+        throw new Error(data.error || 'Failed to record vote');
       }
 
-      const data = await response.json();
-
-      // Update the local state
-      setCoach((prevCoach) => {
-        if (!prevCoach) return null;
+      setCoach((prev) => {
+        if (!prev) return null;
         return {
-          ...prevCoach,
-          ratings: prevCoach.ratings.map((review) =>
+          ...prev,
+          ratings: prev.ratings.map((review) =>
             review.reviewId === reviewId
-              ? { ...review, likes: data.likes, dislikes: data.dislikes }
+              ? {
+                  ...review,
+                  likes: data.likes,
+                  dislikes: data.dislikes,
+                  userVote: data.userVote,
+                }
               : review
           ),
         };
       });
-
-      // Update user votes
-      setUserVotes((prevVotes) => {
-        const currentVote = prevVotes[reviewId];
-        if (currentVote === action) {
-          // If clicking the same button, remove the vote
-          const { [reviewId]: _, ...rest } = prevVotes;
-          return rest;
-        } else {
-          // Otherwise, set or change the vote
-          return { ...prevVotes, [reviewId]: action };
-        }
+    } catch (err) {
+      toast({
+        title: 'Could not update vote',
+        description:
+          err instanceof Error ? err.message : 'Please try again shortly.',
+        variant: 'destructive',
       });
-    } catch (error) {
-      console.error('Error updating vote:', error);
-      setSubmitError(error instanceof Error ? error.message : 'Failed to update vote');
+    } finally {
+      setVotingReviewId(null);
     }
   };
 
-  if (isLoading)
+  if (isLoading) {
     return (
-      <div className="flex justify-center items-center h-screen bg-gradient-to-br from-indigo-900 to-indigo-950">
-        <Loader2 className="h-16 w-16 animate-spin text-yellow-400" />
+      <div className="flex-1 flex items-center justify-center py-24">
+        <Loader2 className="h-8 w-8 animate-spin text-yellow-400" />
       </div>
-    )
-  if (error) return <div className="text-center text-red-500 text-xl">{error}</div>
-  if (!coach) return <div className="text-center text-white text-xl">Coach not found</div>
+    );
+  }
 
-  const averageRating =
-    coach.ratings.length > 0
-      ? coach.ratings.reduce((sum, review) => sum + review.overallRating, 0) /
-        coach.ratings.length
-      : 0
+  if (error || !coach) {
+    return (
+      <main className="flex-1 py-16 px-4">
+        <div className="max-w-lg mx-auto glass-panel p-8 text-center space-y-4">
+          <p className="font-display text-lg font-bold text-white">
+            {error || 'Coach not found'}
+          </p>
+          <Button
+            asChild
+            variant="outline"
+            className="rounded-lg border-white/15 bg-white/5 text-white hover:bg-white/10"
+          >
+            <Link href="/pages/search">
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Back to Search
+            </Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
+  const categoryBreakdown = [
+    { label: 'Sport Knowledge', value: stats.sportKnowledge },
+    { label: 'Management Skills', value: stats.managementSkills },
+    { label: 'Likability', value: stats.likability },
+  ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-900 to-indigo-950 py-12 px-4 sm:px-6 lg:px-8">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="max-w-4xl mx-auto"
-      >
-        <h1 className="text-5xl font-extrabold text-center mb-8 text-yellow-400 tracking-tight">
-          {`${coach.coachFirstName} ${coach.coachLastName}`}
-        </h1>
-        <div className="bg-indigo-800 bg-opacity-50 rounded-xl p-8 shadow-2xl mb-12 backdrop-blur-sm">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <p className="text-white text-lg mb-2">
-                <span className="font-semibold text-yellow-400">School:</span> {coach.schoolName}
-              </p>
-              <p className="text-white text-lg mb-4">
-                <span className="font-semibold text-yellow-400">Sport:</span> {coach.sportName}
-              </p>
-            </div>
-            <div className="flex items-center justify-center md:justify-end">
-              <div className="bg-indigo-700 bg-opacity-50 rounded-lg p-4 text-center">
-                <span className="text-xl font-semibold text-yellow-400 block mb-2">Average Rating</span>
-                <div className="flex items-center justify-center">
-                  <StarRating rating={averageRating} readOnly={true} />
-                  <span className="text-white ml-2 text-2xl font-bold">
-                    {averageRating.toFixed(1)}
+    <main className="flex-1 py-10 sm:py-14">
+      <div className="container mx-auto max-w-4xl space-y-8">
+        {/* Breadcrumb */}
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap items-center gap-2 text-sm text-blue-200/75"
+        >
+          <Link
+            href="/pages/search"
+            className="inline-flex items-center gap-1 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Search
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            href={`/pages/school/${coach.schoolId}`}
+            className="hover:text-white transition-colors"
+          >
+            {coach.schoolName}
+          </Link>
+        </nav>
+
+        {/* Coach Scorecard */}
+        <section className="glass-panel p-6 sm:p-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-8">
+            <div className="space-y-4 flex-1">
+              <div className="space-y-1.5">
+                <h1 className="font-display text-3xl sm:text-5xl font-bold text-yellow-400">
+                  {coach.coachFirstName} {coach.coachLastName}
+                </h1>
+                <div className="flex flex-wrap items-center gap-2.5 text-sm text-blue-100/90">
+                  <Link
+                    href={`/pages/school/${coach.schoolId}`}
+                    className="inline-flex items-center gap-2 hover:text-yellow-400 transition-colors font-medium"
+                  >
+                    {coach.schoolLogo && (
+                      <span className="flex h-5 w-5 items-center justify-center rounded bg-white p-0.5">
+                        <Image
+                          src={coach.schoolLogo}
+                          alt={`${coach.schoolName} logo`}
+                          width={16}
+                          height={16}
+                          className="h-4 w-4 object-contain"
+                        />
+                      </span>
+                    )}
+                    {coach.schoolName}
+                  </Link>
+                  <span aria-hidden="true" className="text-white/30">
+                    &middot;
                   </span>
+                  <span className="text-blue-200">{coach.sportName}</span>
                 </div>
               </div>
+
+              <div className="space-y-2.5 max-w-sm pt-1">
+                {categoryBreakdown.map((metric) => {
+                  const pct = stats.count > 0 ? (metric.value / 5) * 100 : 0;
+                  return (
+                    <div key={metric.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-blue-200/85">{metric.label}</span>
+                        <span className="font-semibold text-white tabular-nums">
+                          {stats.count > 0 ? metric.value.toFixed(1) : '—'}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-yellow-400 transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="md:border-l md:border-white/10 md:pl-8 flex flex-col items-start md:items-center justify-center min-w-[170px] space-y-1">
+              <span className="font-display text-5xl sm:text-6xl font-bold text-yellow-400 tabular-nums leading-none">
+                {stats.count > 0 ? stats.overall.toFixed(1) : '—'}
+              </span>
+              <StarRating rating={stats.overall} readOnly size="sm" />
+              <span className="text-xs text-blue-200/75 pt-1 tabular-nums">
+                {stats.count} {stats.count === 1 ? 'review' : 'reviews'}
+              </span>
             </div>
           </div>
-        </div>
+        </section>
 
-        <h2 className="text-3xl font-bold mb-6 text-yellow-400">Reviews</h2>
-        {coach.ratings.length === 0 ? (
-          <p className="text-gray-300 text-center text-lg">No reviews yet.</p>
-        ) : (
-          <div className="space-y-6 mb-12">
-            <AnimatePresence>
-              {coach.ratings.map((review, index) => (
-                <motion.div
-                  key={review.reviewId}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -20 }}
-                  transition={{ duration: 0.3, delay: index * 0.1 }}
-                  className="bg-indigo-800 bg-opacity-50 p-6 rounded-xl shadow-lg"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                    <div className="flex items-center">
-                      <Trophy className="text-yellow-400 w-6 h-6 mr-2" />
-                      <div>
-                        <p className="text-white font-semibold">Sport Knowledge</p>
-                        <StarRating rating={review.sportKnowledgeRating} readOnly={true} />
-                      </div>
-                    </div>
-                    <div className="flex items-center">
-                      <Book className="text-yellow-400 w-6 h-6 mr-2" />
-                      <div>
-                        <p className="text-white font-semibold">Management Skills</p>
-                        <StarRating rating={review.managementSkillsRating} readOnly={true} />
-                      </div>
-                    </div>
-                    <div className="flex items-center">
-                      <Users className="text-yellow-400 w-6 h-6 mr-2" />
-                      <div>
-                        <p className="text-white font-semibold">Likability</p>
-                        <StarRating rating={review.likabilityRating} readOnly={true} />
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-white mb-4">{review.comment}</p>
-                  <div className="flex items-center justify-between">
-                    <p className="text-gray-400 text-sm">
-                      {new Date(review.createdAt).toLocaleDateString()}
-                    </p>
-                    <div className="flex items-center space-x-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleVote(review.reviewId, 'like')}
-                        className={`${
-                          userVotes[review.reviewId] === 'like'
-                            ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                            : 'text-emerald-400 hover:text-emerald-500 hover:bg-emerald-100'
-                        } border-emerald-400`}
-                      >
-                        <ThumbsUp className="h-4 w-4 mr-1" />
-                        <span>{review.likes}</span>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleVote(review.reviewId, 'dislike')}
-                        className={`${
-                          userVotes[review.reviewId] === 'dislike'
-                            ? 'bg-rose-500 text-white hover:bg-rose-600'
-                            : 'text-rose-400 hover:text-rose-500 hover:bg-rose-100'
-                        } border-rose-400`}
-                      >
-                        <ThumbsDown className="h-4 w-4 mr-1" />
-                        <span>{review.dislikes}</span>
-                      </Button>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </div>
-        )}
+        {/* Reviews */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-2xl font-bold text-white">
+              Reviews{' '}
+              <span className="text-base font-normal text-blue-200/70 tabular-nums">
+                ({stats.count})
+              </span>
+            </h2>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="bg-indigo-800 bg-opacity-50 rounded-xl p-8 shadow-2xl mb-8"
-        >
-          <h2 className="text-3xl font-bold mb-6 text-yellow-400">Add a Review</h2>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div>
-                <label className="block text-yellow-400 mb-2 font-semibold">Sport Knowledge</label>
-                <StarRating
-                  rating={sportKnowledgeRating}
-                  onRatingChange={setSportKnowledgeRating}
-                />
-              </div>
-              <div>
-                <label className="block text-yellow-400 mb-2 font-semibold">Management Skills</label>
-                <StarRating
-                  rating={managementSkillsRating}
-                  onRatingChange={setManagementSkillsRating}
-                />
-              </div>
-              <div>
-                <label className="block text-yellow-400 mb-2 font-semibold">Likability/Personality</label>
-                <StarRating
-                  rating={likabilityRating}
-                  onRatingChange={setLikabilityRating}
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="comment" className="block text-yellow-400 mb-2 font-semibold">Comment</label>
-              <textarea
-                id="comment"
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                className="w-full px-4 py-3 bg-indigo-700 bg-opacity-50 text-white border border-indigo-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-400 transition duration-200"
-                rows={4}
-                maxLength={MAX_COMMENT_LENGTH}
-              ></textarea>
-              <p className="text-sm text-gray-400 mt-1">
-                {comment.length}/{MAX_COMMENT_LENGTH} characters
-              </p>
-            </div>
-            {submitError && (
-              <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg" role="alert">
-                <strong className="font-bold">Error: </strong>
-                <span className="block sm:inline">{submitError}</span>
-              </div>
-            )}
-            <Button
-              type="submit"
-              className="w-full bg-yellow-400 hover:bg-yellow-500 text-indigo-900 font-bold py-3 px-6 rounded-full transition duration-300 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-opacity-50"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="inline-block mr-2 h-5 w-5 animate-spin" />
-                  Submitting...
-                </>
-              ) : (
-                'Submit Review'
-              )}
-            </Button>
-          </form>
-        </motion.div>
-      </motion.div>
-
-      <AnimatePresence>
-        {showAlert && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
-          >
-            <div className="bg-indigo-900 rounded-xl p-8 max-w-sm mx-auto">
-              <Alert>
-                <CheckCircledIcon className="h-6 w-6 text-green-400" />
-                <AlertTitle className="text-lg font-semibold mb-2">Success</AlertTitle>
-                <AlertDescription className="text-gray-300">
-                  Your review has been submitted successfully.
-                </AlertDescription>
-              </Alert>
-              <Button
-                onClick={() => setShowAlert(false)}
-                className="mt-6 w-full bg-yellow-400 hover:bg-yellow-500 text-indigo-900 font-bold py-3 px-6 rounded-full transition duration-300 ease-in-out transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-opacity-50"
+            {stats.count > 1 && (
+              <Select
+                value={sortBy}
+                onValueChange={(v) => setSortBy(v as SortOption)}
               >
-                Close
+                <SelectTrigger
+                  aria-label="Sort reviews"
+                  className="w-[150px] h-9 rounded-lg border-white/15 bg-[#090f29]/75 text-white text-xs"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-[#0d1538] border-white/15 text-white">
+                  <SelectItem value="recent">Most Recent</SelectItem>
+                  <SelectItem value="helpful">Most Helpful</SelectItem>
+                  <SelectItem value="highest">Highest Rated</SelectItem>
+                  <SelectItem value="lowest">Lowest Rated</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+
+          {sortedReviews.length === 0 ? (
+            <div className="glass-panel p-8 text-center text-sm text-blue-200/80">
+              No reviews yet. Be the first to review {coach.coachFirstName}{' '}
+              {coach.coachLastName} below.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {sortedReviews.map((review) => (
+                <article
+                  key={review.reviewId}
+                  className="glass-panel p-5 sm:p-6 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-display text-lg font-bold text-yellow-400 tabular-nums">
+                        {review.overallRating.toFixed(1)}
+                      </span>
+                      <StarRating
+                        rating={review.overallRating}
+                        readOnly
+                        size="sm"
+                      />
+                    </div>
+                    <time className="text-xs text-blue-200/65 tabular-nums">
+                      {formatDate(review.createdAt)}
+                    </time>
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-blue-200/85">
+                    <span>
+                      Sport Knowledge:{' '}
+                      <strong className="text-white tabular-nums">
+                        {review.sportKnowledgeRating}/5
+                      </strong>
+                    </span>
+                    <span>
+                      Management:{' '}
+                      <strong className="text-white tabular-nums">
+                        {review.managementSkillsRating}/5
+                      </strong>
+                    </span>
+                    <span>
+                      Likability:{' '}
+                      <strong className="text-white tabular-nums">
+                        {review.likabilityRating}/5
+                      </strong>
+                    </span>
+                  </div>
+
+                  <p className="text-sm sm:text-[15px] text-white/95 leading-relaxed whitespace-pre-wrap break-words">
+                    {review.comment}
+                  </p>
+
+                  <div className="pt-1 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={votingReviewId === review.reviewId}
+                      onClick={() => handleVote(review.reviewId, 'like')}
+                      aria-label={`Helpful (${review.likes})`}
+                      aria-pressed={review.userVote === 'like'}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors tabular-nums',
+                        review.userVote === 'like'
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300'
+                          : 'border-white/15 bg-white/[0.03] text-blue-200/80 hover:text-white hover:border-white/25'
+                      )}
+                    >
+                      <ThumbsUp className="h-3.5 w-3.5" />
+                      <span>{review.likes}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={votingReviewId === review.reviewId}
+                      onClick={() => handleVote(review.reviewId, 'dislike')}
+                      aria-label={`Unhelpful (${review.dislikes})`}
+                      aria-pressed={review.userVote === 'dislike'}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors tabular-nums',
+                        review.userVote === 'dislike'
+                          ? 'border-rose-400 bg-rose-500/20 text-rose-300'
+                          : 'border-white/15 bg-white/[0.03] text-blue-200/80 hover:text-white hover:border-white/25'
+                      )}
+                    >
+                      <ThumbsDown className="h-3.5 w-3.5" />
+                      <span>{review.dislikes}</span>
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Write a Review */}
+        <section id="write-review" className="glass-panel p-6 sm:p-8 space-y-6">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="font-display text-2xl font-bold text-yellow-400">
+              Add a Review
+            </h2>
+            {userId && !coach.hasReviewed && (
+              <span className="text-xs text-blue-200/80 tabular-nums">
+                Overall:{' '}
+                <strong className="text-yellow-400 text-sm">
+                  {previewOverall.toFixed(1)}
+                </strong>
+              </span>
+            )}
+          </div>
+
+          {!isLoaded ? (
+            <div className="py-6 flex justify-center">
+              <Loader2 className="h-6 w-6 animate-spin text-yellow-400" />
+            </div>
+          ) : !userId ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
+              <p className="text-sm text-blue-100">
+                Sign in to post an anonymous review. Your identity is never
+                shown publicly.
+              </p>
+              <Button
+                asChild
+                size="sm"
+                className="rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold shrink-0 px-5"
+              >
+                <Link href="/sign-in">Sign In</Link>
               </Button>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  )
+          ) : coach.hasReviewed ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] p-5">
+              <p className="text-sm text-blue-100">
+                You&apos;ve already reviewed {coach.coachFirstName}{' '}
+                {coach.coachLastName}.
+              </p>
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="rounded-lg border-white/15 bg-white/5 text-yellow-400 hover:bg-white/10 hover:text-yellow-300 shrink-0"
+              >
+                <Link href="/pages/my-reviews">Edit in My Reviews</Link>
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-blue-100">
+                    Sport Knowledge
+                  </label>
+                  <StarRating
+                    label="Sport Knowledge"
+                    rating={sportKnowledgeRating}
+                    onRatingChange={setSportKnowledgeRating}
+                    showLabel
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-blue-100">
+                    Management Skills
+                  </label>
+                  <StarRating
+                    label="Management Skills"
+                    rating={managementSkillsRating}
+                    onRatingChange={setManagementSkillsRating}
+                    showLabel
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-blue-100">
+                    Likability / Personality
+                  </label>
+                  <StarRating
+                    label="Likability and Personality"
+                    rating={likabilityRating}
+                    onRatingChange={setLikabilityRating}
+                    showLabel
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="coach-review-comment"
+                    className="text-sm font-medium text-blue-100"
+                  >
+                    Comment
+                  </label>
+                  <span
+                    className={cn(
+                      'text-xs tabular-nums',
+                      comment.length > MAX_COMMENT_LENGTH - 100
+                        ? 'text-yellow-400'
+                        : 'text-blue-200/60'
+                    )}
+                  >
+                    {comment.length}/{MAX_COMMENT_LENGTH}
+                  </span>
+                </div>
+                <Textarea
+                  id="coach-review-comment"
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  rows={4}
+                  maxLength={MAX_COMMENT_LENGTH}
+                  placeholder="Share your honest experience..."
+                  className="rounded-xl border-white/15 bg-[#090f29]/75 text-white placeholder:text-blue-200/45 focus-visible:ring-yellow-400/60 resize-y text-sm"
+                  required
+                />
+              </div>
+
+              {submitError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-400/35 bg-rose-950/55 px-4 py-3 text-sm text-rose-200"
+                >
+                  {submitError}
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-blue-200/65">
+                  Posted anonymously — your name and email are never visible.
+                </p>
+                <Button
+                  type="submit"
+                  id="coach-review-submit"
+                  disabled={isSubmitting}
+                  className="h-10 px-6 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-semibold"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Submitting...
+                    </>
+                  ) : (
+                    'Submit Review'
+                  )}
+                </Button>
+              </div>
+            </form>
+          )}
+        </section>
+      </div>
+    </main>
+  );
 }

@@ -1,16 +1,37 @@
 import { NextResponse } from 'next/server';
 import { connect } from '@/lib/db';
 import Sport from '@/models/Sport';
+import { idParamSchema } from '@/lib/validation';
+import { getClientIp } from '@/lib/security';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export async function GET(
   req: Request,
   { params }: { params: { sportId: string } }
 ) {
+  const rl = checkRateLimit({
+    namespace: 'sports:detail',
+    identifier: getClientIp(req),
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
+  const parsedId = idParamSchema.safeParse(params.sportId);
+  if (!parsedId.success) {
+    return NextResponse.json({ error: 'Invalid sport ID' }, { status: 400 });
+  }
+
   try {
     await connect();
-    const { sportId } = params;
-
-    const sport = await Sport.findOne({ sportId }).select('sportId name');
+    const sport = await Sport.findOne({ sportId: parsedId.data })
+      .select('-_id sportId name')
+      .lean();
 
     if (!sport) {
       return NextResponse.json({ error: 'Sport not found' }, { status: 404 });
