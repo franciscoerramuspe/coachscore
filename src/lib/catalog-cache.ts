@@ -21,6 +21,7 @@ interface TtlCache<T> {
 }
 
 const CATALOG_TTL_MS = 5 * 60_000; // 5 minutes in warm serverless memory
+export const SCHOOL_CATALOG_LIMIT = 5000;
 
 declare global {
   var schoolsCatalogCache: TtlCache<CachedSchool[]> | undefined;
@@ -52,7 +53,7 @@ export async function getAllSchools(): Promise<CachedSchool[]> {
       await connect();
       const rows = await School.find()
         .sort({ name: 1 })
-        .limit(1000)
+        .limit(SCHOOL_CATALOG_LIMIT)
         .select('-_id schoolId name logo')
         .lean<CachedSchool[]>();
       schoolsCache.value = rows;
