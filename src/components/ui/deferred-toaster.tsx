@@ -9,8 +9,8 @@ const Toaster = dynamic(
 );
 
 /**
- * Keeps @radix-ui/react-toast and @radix-ui/react-icons out of the initial
- * client bundle on every page until a toast is actually dispatched.
+ * Keeps @radix-ui/react-toast out of the initial client bundle on every page
+ * until a toast is actually dispatched.
  */
 export function DeferredToaster() {
   const { toasts } = useToast();

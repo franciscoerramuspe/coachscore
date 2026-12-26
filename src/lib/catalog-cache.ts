@@ -458,13 +458,6 @@ export function invalidateSportsCache() {
   coachesCache.expiresAt = 0;
 }
 
-export function invalidateSchoolsCache() {
-  schoolsCache.value = null;
-  schoolsCache.expiresAt = 0;
-  coachesCache.value = null;
-  coachesCache.expiresAt = 0;
-}
-
 export function invalidateCoachesCache() {
   coachesCache.value = null;
   coachesCache.expiresAt = 0;

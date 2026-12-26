@@ -176,12 +176,6 @@ function isFreshComplete<T>(state: LocalIndexState<T>): boolean {
   return state.complete && state.expiresAt > Date.now();
 }
 
-export function isSearchIndexReady(type: SearchIndexType): boolean {
-  if (type === 'schools') return isFreshComplete(schoolsIndex);
-  if (type === 'sports') return isFreshComplete(sportsIndex);
-  return isFreshComplete(coachesIndex);
-}
-
 /**
  * Eagerly loads the compact edge-cached search index in the background.
  * Safe to call repeatedly on focus, hover, or mount — concurrent calls are deduplicated.
@@ -647,12 +641,4 @@ export function invalidateClientCoachIndex() {
   coachesIndex.expiresAt = 0;
   coachesIndex.retryAfter = 0;
   coachQueryCache.clear();
-}
-
-export function invalidateClientSportIndex() {
-  sportsIndex.items = [];
-  sportsIndex.complete = false;
-  sportsIndex.expiresAt = 0;
-  sportsIndex.retryAfter = 0;
-  sportQueryCache.clear();
 }
